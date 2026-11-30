@@ -103,7 +103,9 @@ class PillowEngine(Engine):
                     if orientation in SWAPPED_ORIENTATIONS:
                         width, height = height, width
                     icc = img.info.get("icc_profile")
-                    animated = bool(getattr(img, "is_animated", False))
+                    # is_animated only means "more than one frame": an MPO's extra images (an iPhone HDR gain map,
+                    # a depth map), TIFF pages and PSD layers are not animation, so only animation formats count.
+                    animated = bool(getattr(img, "is_animated", False)) and img.format in ("GIF", "WEBP", "PNG", "AVIF")
                     frames, duration = animation_timing(img, data) if animated else (1, None)
                     sink.append(PhotoMetadata(
                         format=format_for_pillow(img.format),
