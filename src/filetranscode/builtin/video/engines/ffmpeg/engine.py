@@ -220,9 +220,13 @@ class FfmpegEngine(Engine):
             listing = os.path.join(workdir, "chunks.csv")
             # chunks cut for an export plan carry video only: merge restores the soundtrack from the source. The list
             # gives each chunk's start and end on the source's timeline, where the next chunk's first frame sits.
+            # The video's timecode tag is dropped: an mp4 or mov chunk writes it as a timecode track starting at 0, which
+            # sets the chunk's start (read below for the first chunk, and the one merge's concat places each chunk by) to
+            # 0 instead of the video's own start a decode delay later, so the merged video lands that late on the soundtrack
+            # (a 24 fps clip with a timecode track ran 0.208 s behind its audio on Facebook, Instagram and TikTok, 2026-11-30)
             await _run([
                 BINARY, "-y", *_input_args(ctx.input[0].path), "-i", ctx.input[0].path, "-map", "0:v:0" if ctx.plan else "0", "-c", "copy",
-                "-f", "segment", "-segment_time", str(ctx.params.chunk_seconds), "-segment_list", listing, "-segment_list_type", "csv",
+                "-metadata:s:v:0", "timecode=", "-f", "segment", "-segment_time", str(ctx.params.chunk_seconds), "-segment_list", listing, "-segment_list_type", "csv",
                 "-segment_format", format, "-reset_timestamps", "1", pattern,
             ])
             with open(listing) as handle:
