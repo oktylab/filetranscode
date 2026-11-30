@@ -137,8 +137,11 @@ class HdrOutput(Node):
         with Image.open(io.BytesIO(source)) as primary:
             orientation = int(primary.getexif().get(ORIENTATION_TAG, 1) or 1)
         with Image.open(io.BytesIO(gain_map)) as opened:
-            # the gain map's ICC profile names the color space it applies in when that is the HDR image's (use_base_cg false)
+            # the gain map's ICC profile names the color space it applies in when that is the HDR image's (use_base_cg false);
+            # a gain map without one (Apple's from before ISO 21496-1, which libultrahdr reports as use_base_cg false) applies in
+            # the base's, and libultrahdr refuses to write use_base_cg false without that profile
             icc = opened.info.get("icc_profile")
+            settings["use_base_cg"] = settings["use_base_cg"] or not icc
             img = _oriented(opened, orientation)
         img = _laid_out(img, plan, img.width / metadata.width, img.height / metadata.height)
         encoded = io.BytesIO()
