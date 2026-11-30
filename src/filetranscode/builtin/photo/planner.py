@@ -8,7 +8,7 @@ from ...exceptions import UnsatisfiableError
 from ..toolkit.introspect import param
 from ..toolkit.output_resolve import OutputData
 from .formats import bytes_scale_exponent, density_of, format_of
-from .models import ColorPlan, CropPlan, ExportPlan, aspect_of
+from .models import ColorPlan, CropPlan, ExportPlan, Filters, aspect_of
 
 SIZE_MARGIN = 0.95
 MIN_DIMENSION = 16
@@ -199,6 +199,22 @@ class PlanAlpha(Node):
         elif not format_of(plan.format).alpha:
             plan.background = DEFAULT_BACKGROUND
             plan.reasons.append("alpha")
+        return ctx
+
+
+###########################################################################################################
+###########################################################################################################
+class PlanHdr(Node):
+    async def __call__(self, ctx):
+        plan, config, metadata = ctx.plan, param(ctx, "config"), ctx.metadata.before[0]
+        if metadata.hdr is None:
+            return ctx
+        # a png's HDR is the source's own pq or hlg pixels, which take no color filter and no sRGB conversion, so those deliver SDR
+        own_pixels = plan.format == "png" and (plan.srgb or config.filters != Filters())
+        plan.hdr = config.photo_constraints.hdr and metadata.hdr in format_of(plan.format).hdr and not own_pixels
+        if metadata.hdr != "gain_map" and not plan.hdr:
+            # pq or hlg values shown without their cICP chunk look washed out, so an SDR delivery tone-maps them
+            plan.reasons.append("tonemap")
         return ctx
 
 

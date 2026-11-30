@@ -10,6 +10,7 @@ from ...toolkit.engine import Engine, operation, probing
 from ...toolkit.output_resolve import OutputData
 from ..css import transform
 from ..formats import format_for_pillow, format_of
+from ..hdr import hdr_of
 from ..models import PhotoMetadata
 
 pillow_heif.register_heif_opener()
@@ -107,8 +108,9 @@ class PillowEngine(Engine):
                     # a depth map), TIFF pages and PSD layers are not animation, so only animation formats count.
                     animated = bool(getattr(img, "is_animated", False)) and img.format in ("GIF", "WEBP", "PNG", "AVIF")
                     frames, duration = animation_timing(img, data) if animated else (1, None)
+                    format = format_for_pillow(img.format)
                     sink.append(PhotoMetadata(
-                        format=format_for_pillow(img.format),
+                        format=format,
                         width=width,
                         height=height,
                         mode=img.mode,
@@ -119,6 +121,7 @@ class PillowEngine(Engine):
                         alpha=has_transparency(img, animated),
                         icc=profile_description(icc) if icc else None,
                         size=data.size,
+                        hdr=hdr_of(data, format),
                     ))
             except (OSError, ValueError, SyntaxError, EOFError) as error:
                 raise ProbeError(str(data.raw_path or "<stream>"), str(error))

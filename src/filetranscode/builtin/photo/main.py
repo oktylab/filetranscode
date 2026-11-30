@@ -16,8 +16,9 @@ IMAGEMAGICK = shutil.which("magick") is not None
 if IMAGEMAGICK:
     from .engines.imagemagick import ImageMagickEngine
 from .formats import FORMATS
+from .hdr import HdrOutput, HdrSource
 from .models import ExportPlan, PhotoMetadata, PhotoPreset
-from .planner import Copy, PlanAction, PlanAlpha, PlanColorSpace, PlanCrop, PlanFormat, PlanGeometry, PlanLimits
+from .planner import Copy, PlanAction, PlanAlpha, PlanColorSpace, PlanCrop, PlanFormat, PlanGeometry, PlanHdr, PlanLimits
 from .presets import PRESETS, Preset, PresetIndex
 from .quality import FormatQuality, SizeRetry
 
@@ -98,7 +99,7 @@ class PhotoPipeline(Pipeline):
     #####################################################
     @node("planner")
     def planner(self) -> Node:
-        return Sequence(PlanFormat(), PlanCrop(), PlanGeometry(), PlanColorSpace(), PlanAlpha(), PlanLimits(), PlanAction())
+        return Sequence(PlanFormat(), PlanCrop(), PlanGeometry(), PlanColorSpace(), PlanAlpha(), PlanHdr(), PlanLimits(), PlanAction())
 
     #####################################################
     #####################################################
@@ -123,7 +124,7 @@ class PhotoPipeline(Pipeline):
         return Branch(
             selector=lambda ctx: ctx.plan.action,
             copy=Copy(),
-            encode=SizeRetry(self.engine_operation("encode")),
+            encode=Sequence(HdrSource(), SizeRetry(Sequence(self.engine_operation("encode"), HdrOutput()))),
         )
 
     #####################################################

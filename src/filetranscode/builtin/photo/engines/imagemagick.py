@@ -9,6 +9,7 @@ from ...toolkit.engine import Engine, operation, probing
 from ...toolkit.output_resolve import OutputData
 from ..css import stages
 from ..formats import format_of
+from ..hdr import hdr_of
 from ..models import PhotoMetadata
 
 BINARY = "magick"
@@ -90,8 +91,9 @@ class ImageMagickEngine(Engine):
                 ticks = sum(int(line.split(",", 6)[5]) for line in lines)
             except (ValueError, IndexError) as error:
                 raise ProbeError(data.path, f"unreadable frame delays: {error}")
+            format = IM_FORMATS.get(im_format.upper(), im_format.lower())
             sink.append(PhotoMetadata(
-                format=IM_FORMATS.get(im_format.upper(), im_format.lower()),
+                format=format,
                 width=width,
                 height=height,
                 orientation=orientation,
@@ -101,6 +103,7 @@ class ImageMagickEngine(Engine):
                 alpha=alpha,
                 icc=icc_text.strip() or None,
                 size=data.size,
+                hdr=hdr_of(data, format),
             ))
         return ctx
 

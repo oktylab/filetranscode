@@ -62,6 +62,8 @@ for traits in (
         pillow="JPEG",
         extension="jpg",
         lossy=True,
+        # a gain map rides next to the base image; a pq or hlg png becomes one
+        hdr=("gain_map", "pq", "hlg"),
         quality=90,
         floor=35,
         bpp=0.4,
@@ -78,6 +80,8 @@ for traits in (
         pillow="PNG",
         extension="png",
         alpha=True,
+        # its own 16-bit pixels under the source's cICP chunk; no gain map
+        hdr=("pq", "hlg"),
         bpp=2.2,
         fitted_bpp=2.621,
         transfer=1.045,
@@ -180,5 +184,8 @@ for traits in (
     ),
 ):
     register_format(traits)
+
+# An MPO's primary image is a baseline JPEG (its extra images are a gain map, a depth map or a stereo view), so it is a jpeg
+PILLOW_NAMES["MPO"] = "jpeg"
 
 PhotoConstraints.model_fields["formats"].json_schema_extra = ui(choices=lambda: list(FORMATS))

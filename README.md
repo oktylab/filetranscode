@@ -11,7 +11,7 @@ pip install 'filetranscode[moviepy]'      # adds the moviepy video engine
 pip install 'filetranscode[cli]'          # adds the web ui served by `filetranscode server start`
 ```
 
-System requirements: the video pipeline shells out to `ffmpeg`/`ffprobe`. The photo pipeline is pure pillow (HEIF included); an `imagemagick` engine registers itself automatically when the `magick` binary is present.
+System requirements: the video pipeline shells out to `ffmpeg`/`ffprobe`. The photo pipeline is pillow (HEIF included), with `imagecodecs` (libultrahdr, libpng) for HDR; an `imagemagick` engine registers itself automatically when the `magick` binary is present.
 
 ## Use the builtin pipelines
 
@@ -39,6 +39,8 @@ plan = await photo.plan(metadata=meta, config={"preset": "instagram_photo"})
 `plan` returns an `ExportPlan` (action, target format/codec, geometry, quality, reasons) or raises `UnsatisfiableError` with a plain explanation of which constraint cannot be met.
 
 Instead of a preset, pass explicit constraints: `config={"photo_constraints": {"formats": ["jpeg"], "max_bytes": 5_000_000}}`. Filters (brightness, contrast, saturation, hue, grayscale, sepia, invert) and edits (crop, aspect, trim, speed, volume, background, still) ride along in the same config. `crop` keeps a free rectangle, `{"x1": 0.1, "y1": 0, "x2": 0.9, "y2": 0.75}`: its edges as fractions of the displayed width and height (after rotation and pixel aspect), snapped to even pixels for video. A crop wins over `aspect`, which is then ignored, and the cropped shape must still pass the aspect constraints.
+
+HDR photos: a JPEG with a gain map libultrahdr reads (Ultra HDR or ISO 21496-1 metadata) and a PNG whose cICP chunk names PQ or HLG are probed as HDR. With `photo_constraints.hdr` set, a JPEG delivery keeps the gain map, laid out like the edited base (a PQ or HLG PNG becomes an Ultra HDR JPEG), and a PNG delivery keeps the PNG's own HDR pixels. Without it the delivery is SDR, PQ and HLG tone-mapped by libultrahdr. A gain map never becomes a PNG.
 
 ## CLI and web UI
 

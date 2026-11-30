@@ -58,6 +58,7 @@ PRESETS: dict[str, PhotoPreset] = {
             max_width=2048,
             max_height=2048,
             max_bytes=10 * MB,
+            hdr=True,
         ),
     ),
     "facebook_story": PhotoPreset(
@@ -82,6 +83,7 @@ PRESETS: dict[str, PhotoPreset] = {
             min_aspect=0.5667,
             max_aspect=1.91,
             max_bytes=8 * MB,
+            hdr=True,
         ),
     ),
     "instagram_story": PhotoPreset(
@@ -103,6 +105,7 @@ PRESETS: dict[str, PhotoPreset] = {
             formats=["jpeg", "png", "gif"],
             max_pixels=36_152_320,
             max_bytes=5 * MB,
+            hdr=True,
         ),
     ),
     "linkedin_thumbnail": PhotoPreset(
@@ -119,6 +122,7 @@ PRESETS: dict[str, PhotoPreset] = {
             max_width=2000,
             max_height=3000,
             max_bytes=20 * MB,
+            hdr=True,
         ),
     ),
     "pinterest_thumbnail": PhotoPreset(
@@ -148,6 +152,7 @@ PRESETS: dict[str, PhotoPreset] = {
             max_aspect=10.0,
             max_bytes=8 * MB,
             srgb=True,
+            hdr=True,
         ),
     ),
     "threads_thumbnail": PhotoPreset(
@@ -165,6 +170,7 @@ PRESETS: dict[str, PhotoPreset] = {
             # "max 1080p": 1099x1083 fails with picture_size_check_failed, 1096x1080 posts (measured 2026-11-17)
             max_short_side=1080,
             max_bytes=20 * MB,
+            hdr=True,
         ),
     ),
     "tiktok_thumbnail": PhotoPreset(
@@ -181,6 +187,7 @@ PRESETS: dict[str, PhotoPreset] = {
             max_width=8192,
             max_height=8192,
             max_bytes=5 * MB,
+            hdr=True,
         ),
     ),
     "twitter_thumbnail": PhotoPreset(

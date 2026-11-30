@@ -25,6 +25,9 @@ class PhotoMetadata(Model):
     alpha: bool = False
     icc: str | None = None
     size: int | None = None
+    # how the source carries HDR: "gain_map" (a JPEG with an Ultra HDR / ISO 21496-1 gain map), "pq" or "hlg" (a PNG whose cICP
+    # chunk names that transfer); None for an SDR source
+    hdr: Literal["gain_map", "pq", "hlg"] | None = None
 
 
 ###########################################################################################################
@@ -46,6 +49,8 @@ class PhotoConstraints(Model):
     max_pixels: int | None = Field(default=None, json_schema_extra=ui(widget="range", low=0, high=100_000_000, step=1_000_000))
     max_bytes: int | None = Field(default=None, json_schema_extra=ui(widget="range", low=0, high=25_000_000, step=250_000))
     srgb: bool = False
+    # the destination shows HDR photos, so an HDR source keeps its HDR in any format that can carry it
+    hdr: bool = False
 
 
 ###########################################################################################################
@@ -140,6 +145,8 @@ class FormatTraits(Model):
     lossy: bool = False
     alpha: bool = False
     animation: bool = False
+    # the kinds of source HDR (PhotoMetadata.hdr) this format delivers
+    hdr: tuple[str, ...] = ()
     icc: bool = True
     exif: bool = True
     quality: int | None = None
@@ -170,6 +177,7 @@ class ExportPlan(BaseModel):
     background: str | None = None
     srgb: bool = False
     still: bool = False
+    hdr: bool = False
     options: dict[str, Any] = {}
 
 
