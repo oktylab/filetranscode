@@ -37,6 +37,11 @@ class FormatQuality(Node):
 ###########################################################################################################
 ###########################################################################################################
 class SizeRetry(Node):
+    """Delivers within max_bytes from measured sizes, never estimated ones. A lossy format gets the highest quality whose real
+    encode fits, found by bisection from the planned quality towards the format's own quality (when the planned encode fits)
+    or towards its floor (when it does not). Only when the floor is still over does the picture shrink, and the search runs
+    again at the smaller size."""
+
     def __init__(self, node: Node, attempts: int = 3) -> None:
         self.node = node
         self.attempts = attempts
@@ -46,25 +51,16 @@ class SizeRetry(Node):
         limit = config.photo_constraints.max_bytes if config else None
         source = list(ctx.input)
         for attempt in range(self.attempts):
-            ctx.input = list(source)
-            ctx = await traced(self.node, ctx, label=f"attempt {attempt + 1}" if attempt else "")
-            delivered = ctx.output[-1]
-            if not limit or ctx.plan.quality is None or delivered.size <= limit:
+            ctx = await self._encode(ctx, source, f"size {attempt + 1}" if attempt else "")
+            if not limit or ctx.plan.quality is None:
                 return ctx
-            produced = delivered.size
-            quality = ctx.plan.quality
+            if not ctx.plan.quality.lossless:
+                ctx = await self._best_quality(ctx, source, limit)
+            produced = ctx.output[-1].size
+            if produced <= limit:
+                return ctx
             ctx.output.pop().cleanup()
-            floor = format_of(ctx.plan.format).floor
-            needed = limit * SIZE_MARGIN / produced
-            if not quality.lossless and quality.quality > floor:
-                squeezed = int(quality.quality * needed ** SQUEEZE_EXPONENT)
-                if squeezed >= floor:
-                    ctx.plan = ctx.plan.model_copy(update={"quality": quality.model_copy(update={"quality": squeezed})})
-                    continue
-                needed /= (floor / quality.quality) ** (1 / SQUEEZE_EXPONENT)
-                ctx.plan = ctx.plan.model_copy(update={"quality": quality.model_copy(update={"quality": floor})})
-                quality = ctx.plan.quality
-            scale = min(needed, 1.0) ** (1 / bytes_scale_exponent(ctx.plan.format, ctx.metadata.before[0]))
+            scale = min(limit * SIZE_MARGIN / produced, 1.0) ** (1 / bytes_scale_exponent(ctx.plan.format, ctx.metadata.before[0]))
             width, height = round(ctx.plan.width * scale), round(ctx.plan.height * scale)
             limits = config.photo_constraints
             if min(width, height) < MIN_DIMENSION or (limits.min_width and width < limits.min_width) or (limits.min_height and height < limits.min_height) \
@@ -75,6 +71,35 @@ class SizeRetry(Node):
                 )
             ctx.plan = ctx.plan.model_copy(update={"width": width, "height": height})
         raise UnsatisfiableError(f"output stayed over max_bytes={limit} after {self.attempts} attempts")
+
+    #####################################################
+    #####################################################
+    async def _encode(self, ctx, source: list, label: str):
+        ctx.input = list(source)
+        return await traced(self.node, ctx, label=label)
+
+    #####################################################
+    #####################################################
+    async def _best_quality(self, ctx, source: list, limit: int):
+        traits, planned = format_of(ctx.plan.format), ctx.plan.quality.quality
+        outputs = {planned: ctx.output.pop()}
+        fits = outputs[planned].size <= limit
+        # lo is the highest quality known to fit (floor - 1: none yet), hi the lowest known not to (own quality + 1: none)
+        lo, hi = (planned, traits.quality + 1) if fits else (traits.floor - 1, planned)
+        while hi - lo > 1:
+            middle = (lo + hi) // 2
+            ctx.plan = ctx.plan.model_copy(update={"quality": ctx.plan.quality.model_copy(update={"quality": middle})})
+            ctx = await self._encode(ctx, source, f"quality {middle}")
+            outputs[middle] = ctx.output.pop()
+            lo, hi = (middle, hi) if outputs[middle].size <= limit else (lo, middle)
+        # nothing fits: the floor's encode stays, over max_bytes, for the shrink to size from
+        chosen = lo if lo >= traits.floor else hi
+        for quality, output in outputs.items():
+            if quality != chosen:
+                output.cleanup()
+        ctx.plan = ctx.plan.model_copy(update={"quality": ctx.plan.quality.model_copy(update={"quality": chosen})})
+        ctx.output.append(outputs[chosen])
+        return ctx
 
     def describe(self):
         return NodeDescription(kind="SizeRetry", children=[self.node.describe()])
