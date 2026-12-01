@@ -47,9 +47,9 @@ document.addEventListener("click", event => {
   if(toggle) setFolded(toggle.dataset.toggle, document.documentElement.dataset[toggle.dataset.toggle] !== "folded");
 });
 
-// the side panes: one open at a time, opening one folds the one that was open; on a wide screen each folded pane shows its
-// edge and the open one stays open across pages (restored in form.html before the first paint); on a phone they are
-// sheets, the others' edges stacked above the open one in order (--rank)
+// the side panes: on a wide screen each folds to its edge by its tab, any number open, each staying as it was left
+// (restored in form.html before the first paint); on a phone they are sheets, one open at a time, the others' edges
+// stacked above it in order (--rank)
 const phone = matchMedia("(max-width:767px)");
 function syncPanes(){
   const controls = document.querySelector("form.controls");
@@ -73,9 +73,8 @@ document.addEventListener("click", event => {
     const opening = !pane.classList.contains("sheet-open");
     panes.forEach(other => other.classList.toggle("sheet-open", opening && other === pane));
   }else{
-    const opening = pane.classList.contains("folded");
-    panes.forEach(other => other.classList.toggle("folded", !(opening && other === pane)));
-    try{localStorage.setItem("ft-pane", opening ? pane.dataset.pane : "none");}catch(error){}
+    const folded = pane.classList.toggle("folded");
+    try{localStorage.setItem(`ft-pane-${pane.dataset.pane}`, folded ? "folded" : "open");}catch(error){}
   }
   syncPanes();
 });

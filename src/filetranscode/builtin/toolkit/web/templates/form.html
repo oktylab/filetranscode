@@ -26,5 +26,5 @@
 {% call pane(section.legend, section.legend, loop.index, count) %}<h2 class="pane-title">{{ section.legend }}</h2><div class="grid">{% for f in section.fields %}{{ fields.render(f) }}{% endfor %}</div>{% endcall %}
 {% endfor %}
 </form>
-{# the pane left open, before the first paint; the operation's when this page has no such pane #}
-<script>{let open = null; try{open = localStorage.getItem("ft-pane");}catch(error){} if(!document.querySelector(`#op > .pane[data-pane="${CSS.escape(open || "")}"]`)) open = "main"; for(const pane of document.querySelectorAll("#op > .pane")){pane.classList.toggle("folded", pane.dataset.pane !== open); pane.querySelector(".pane-body").inert = matchMedia("(max-width:767px)").matches || pane.dataset.pane !== open;}}</script>
+{# each pane as it was left, before the first paint: the operation's open, the sections folded until opened #}
+<script>for(const pane of document.querySelectorAll("#op > .pane")){let value = null; try{value = localStorage.getItem("ft-pane-" + pane.dataset.pane);}catch(error){} if(value) pane.classList.toggle("folded", value === "folded"); pane.querySelector(".pane-body").inert = matchMedia("(max-width:767px)").matches || pane.classList.contains("folded");}</script>
