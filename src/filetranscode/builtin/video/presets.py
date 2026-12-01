@@ -60,8 +60,6 @@ _TWITTER_VIDEO = dict(
     max_bitrate=150_000_000,
     max_fps=60,
     min_duration=0.5,
-    max_width=1280,
-    max_height=1024,
 )
 
 _YOUTUBE_VIDEO = dict(
@@ -257,13 +255,16 @@ PRESETS: dict[str, VideoPreset] = {
         ),
     ),
     # X: default accounts post up to 20 min / 8 GB, Premium or verified accounts up to 125 min / 16 GB
-    # (docs.x.com media introduction, "size and duration limits"); everything else is shared.
+    # (docs.x.com media introduction, "size and duration limits"). The size is X's playback tier, 720p
+    # unsubscribed and 1080p subscribed (docs.x.com media best practices), on the short side so a
+    # vertical video lands at 720x1280; the documented 1280x1024 box cut it to 576x1024, though X
+    # takes a 1440x2560 upload and serves it at 720x1280. Everything else is shared.
     "twitter_video": VideoPreset(
-        video_constraints=VideoConstraints(**_TWITTER_VIDEO, max_bytes=8000 * MB, max_duration=1200),
+        video_constraints=VideoConstraints(**_TWITTER_VIDEO, max_short_side=720, max_long_side=1280, max_bytes=8000 * MB, max_duration=1200),
         audio_constraints=AudioConstraints(max_channels=2),
     ),
     "twitter_video_premium": VideoPreset(
-        video_constraints=VideoConstraints(**_TWITTER_VIDEO, max_bytes=16_000 * MB, max_duration=7500),
+        video_constraints=VideoConstraints(**_TWITTER_VIDEO, max_short_side=1080, max_long_side=1920, max_bytes=16_000 * MB, max_duration=7500),
         audio_constraints=AudioConstraints(max_channels=2),
     ),
     # YouTube: 256 GB or 12 hours; a channel without verified long uploads is capped at 15 minutes
