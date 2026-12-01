@@ -49,6 +49,24 @@ def _display(width: int, height: int, sar_text: str | None, rotation: int) -> tu
 
 ###########################################################################################################
 ###########################################################################################################
+async def _stream_indexes(path: str) -> list[str]:
+    result = await asyncio.to_thread(subprocess.run, [PROBE_BINARY, "-v", "error", "-show_entries", "stream=index", "-of", "csv=p=0", *_input_args(path), path], capture_output=True, text=True)
+    return [line for line in result.stdout.split() if line.isdigit()]
+
+
+async def _first_packet(path: str, stream: str) -> tuple[float, float]:
+    # the stream's first packet: its presentation and decode times on the source's timeline
+    result = await asyncio.to_thread(
+        subprocess.run,
+        [PROBE_BINARY, "-v", "error", "-select_streams", stream, "-show_entries", "packet=pts_time,dts_time", "-of", "csv=p=0", "-read_intervals", "%+#1", *_input_args(path), path],
+        capture_output=True, text=True,
+    )
+    pts, dts = result.stdout.split()[0].split(",")[:2]
+    return float(pts), float(dts)
+
+
+###########################################################################################################
+###########################################################################################################
 NETWORK_INPUT_ARGS = ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_on_network_error", "1", "-reconnect_delay_max", "5", "-rw_timeout", "30000000"]
 
 
@@ -231,10 +249,17 @@ class FfmpegEngine(Engine):
             ])
             with open(listing) as handle:
                 bounds = [(float(start), float(stop)) for _, start, stop in csv.reader(handle)]
-            # the list's later starts are their keyframes' times on the muxer's timeline, shifted ahead of a B-frame
-            # stream's decode delay; the first one is written as 0, so it is read off the first chunk itself
-            first = await asyncio.to_thread(subprocess.run, [PROBE_BINARY, "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", pattern % 0], capture_output=True, text=True)
-            starts = [float(first.stdout.strip() or 0), *(start for start, _ in bounds[1:])]
+            # the list's later starts are their cut frames' times on the muxer's timeline: the source's, moved so the
+            # earliest first dts of the streams it cuts is 0 (a B-frame stream's first dts sits a decode delay before its
+            # first frame, an mpegts timeline starts at 1.4 s). The first one is written as 0, so it is the source's first
+            # video frame on that timeline. Read off the first chunk instead, it carried the chunk's own rounding of that
+            # move (0.65 ms on a 30 fps B-frame clip, 22 ms with its audio, 1.4 s on an mpegts source), which gave a trim
+            # starting at a cut a sliver of the chunk before it, holding no frame.
+            source = ctx.input[0].path
+            video = await _first_packet(source, "v:0")
+            cut = [video] if ctx.plan else [await _first_packet(source, index) for index in await _stream_indexes(source)]
+            moved = min(dts for _, dts in cut)
+            starts = [video[0] - moved, *(start for start, _ in bounds[1:])]
             spans = [following - start for start, following in zip(starts, [*starts[1:], bounds[-1][1]])]
             chunks = []
             for path, duration in zip(sorted(glob(os.path.join(workdir, f"chunk_*.{extension}"))), spans, strict=True):
