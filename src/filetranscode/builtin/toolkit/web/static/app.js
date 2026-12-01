@@ -34,19 +34,52 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("reset", () => setTimeout(() => painters.forEach(paint => paint())));
 });
 
-// the sidebar folds to its icon rail and the side pane to its edge; each stays as it was left (restored in the page's
-// head before the first paint), and they only animate once the page has drawn
+// the sidebar folds to its icon rail and stays as it was left (restored in the page's head before the first paint); it
+// only animates once the page has drawn
 function setFolded(name, folded){
   const root = document.documentElement;
   if(folded) root.dataset[name] = "folded";
   else delete root.dataset[name];
-  if(name === "pane") document.querySelectorAll(".pane-body").forEach(body => body.inert = folded);
   try{folded ? localStorage.setItem(`ft-${name}`, "folded") : localStorage.removeItem(`ft-${name}`);}catch(error){}
 }
 document.addEventListener("click", event => {
   const toggle = event.target.closest && event.target.closest("[data-toggle]");
   if(toggle) setFolded(toggle.dataset.toggle, document.documentElement.dataset[toggle.dataset.toggle] !== "folded");
 });
+
+// the side panes: one open at a time, opening one folds the one that was open; on a wide screen each folded pane shows its
+// edge and the open one stays open across pages (restored in form.html before the first paint); on a phone they are
+// sheets, the others' edges stacked above the open one in order (--rank)
+const phone = matchMedia("(max-width:767px)");
+function syncPanes(){
+  const controls = document.querySelector("form.controls");
+  if(!controls) return;
+  const panes = [...controls.querySelectorAll(":scope > .pane")];
+  const open = phone.matches ? panes.find(pane => pane.classList.contains("sheet-open")) : null;
+  controls.classList.toggle("raised", !!open);
+  let rank = 0;
+  for(const pane of panes){
+    if(open && pane !== open) pane.style.setProperty("--rank", rank++);
+    else pane.style.removeProperty("--rank");
+    pane.querySelector(".pane-body").inert = phone.matches ? pane !== open : pane.classList.contains("folded");
+  }
+}
+document.addEventListener("click", event => {
+  const tab = event.target.closest && event.target.closest(".pane-tab");
+  if(!tab) return;
+  const pane = tab.closest(".pane");
+  const panes = pane.parentElement.querySelectorAll(":scope > .pane");
+  if(phone.matches){
+    const opening = !pane.classList.contains("sheet-open");
+    panes.forEach(other => other.classList.toggle("sheet-open", opening && other === pane));
+  }else{
+    const opening = pane.classList.contains("folded");
+    panes.forEach(other => other.classList.toggle("folded", !(opening && other === pane)));
+    try{localStorage.setItem("ft-pane", opening ? pane.dataset.pane : "none");}catch(error){}
+  }
+  syncPanes();
+});
+phone.addEventListener("change", syncPanes);
 // phones: the menu button opens the sheet of every page; the dimmed page, Escape or a page closes it
 document.addEventListener("click", event => {
   const sheet = document.querySelector(".menu-sheet");
@@ -59,7 +92,7 @@ document.addEventListener("keydown", event => {
   if(event.key === "Escape" && sheet && !sheet.hidden) sheet.hidden = true;
 });
 document.addEventListener("DOMContentLoaded", () => {
-  if(document.documentElement.dataset.pane === "folded") document.querySelectorAll(".pane-body").forEach(body => body.inert = true);
+  syncPanes();
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add("ready")));
 });
 
@@ -328,6 +361,31 @@ function initForm(form){
     zone.addEventListener("drop", event => {event.preventDefault(); zone.classList.remove("over"); file.files = event.dataTransfer.files; file.dispatchEvent(new Event("change"));});
     update();
   });
+  // a group of tabs (ui(tab=...)) shows one tab's fields at a time; the hidden tabs' inputs are disabled, so they are not
+  // sent, and the shown tab's sliders are sent even untouched (their starting values are the setting)
+  form.querySelectorAll("[data-tabs]").forEach(group => {
+    const buttons = [...group.querySelectorAll(".tabs [data-tab]")];
+    const pick = tab => {
+      buttons.forEach(button => button.classList.toggle("on", button.dataset.tab === tab));
+      group.querySelectorAll(".tabbed").forEach(wrap => {
+        const shown = wrap.dataset.tab === tab;
+        wrap.hidden = !shown;
+        wrap.querySelectorAll("input, select, textarea").forEach(input => {
+          input.disabled = !shown;
+          if(shown && input.type === "range") input.dataset.dirty = "1";
+        });
+      });
+    };
+    buttons.forEach(button => button.onclick = () => pick(button.dataset.tab));
+    pick(buttons[0].dataset.tab);
+    form.addEventListener("reset", () => setTimeout(() => pick(buttons[0].dataset.tab)));
+  });
+  // a color field: the swatch picks, the text takes a typed #rrggbb, each follows the other
+  form.querySelectorAll("[data-swatch-for]").forEach(swatch => {
+    const text = form.querySelector(`[name="${CSS.escape(swatch.dataset.swatchFor)}"]`);
+    swatch.addEventListener("input", () => {text.value = swatch.value;});
+    text.addEventListener("input", () => {if(/^#[0-9a-fA-F]{6}$/.test(text.value)) swatch.value = text.value.toLowerCase();});
+  });
   // last: a picker wraps its select, and the handlers above find their inputs next to the selects
   const pickers = [...form.querySelectorAll("select")].map(picker);
   form.addEventListener("reset", () => setTimeout(() => pickers.forEach(refresh => refresh())));
@@ -508,12 +566,20 @@ async function post(form){
   return response;
 }
 
+// the run's plan and original size, from the last step's state of its trace: the compare view lays the result out by it
+let lastMapping = null;
+
 async function loadTrace(response){
+  lastMapping = null;
   const url = response.headers.get("X-Trace");
   if(!url) return;
   const traceResponse = await fetch(url);
   if(!traceResponse.ok) return;
   const tree = await traceResponse.json();
+  const state = tree.children.length ? tree.children[tree.children.length - 1].state : null;
+  const before = state && state.metadata && state.metadata.before ? state.metadata.before[0] : null;
+  lastMapping = state ? planMapping(state.plan, before) : null;
+  if(comparator && lastMapping) comparator.setMapping(lastMapping);
   const panel = document.getElementById("tracer");
   if(!panel) return;
   document.getElementById("trace-detail").replaceChildren();
@@ -758,6 +824,7 @@ function stageComparator({originalKind = null, originalUrl = null, resultKind = 
   comparator = new Comparator(canvas, {original, result, offset: trimOffset(), speed: speedFactor()});
   window.comparator = comparator;
   comparator.setAspect(parseAspect(aspectValue()));
+  if(lastMapping && result) comparator.setMapping(lastMapping);
   comparator.setFilter(liveFilterCss());
   comparator.resize();
   const both = Boolean(original && result);

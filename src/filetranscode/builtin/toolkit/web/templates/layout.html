@@ -6,8 +6,8 @@
 <title>filetranscode</title>
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ version }}">
 <link rel="stylesheet" href="/static/style.css?v={{ version }}">
-{# the folded sidebar and pane are restored before the first paint, so the page never jumps #}
-<script>try{for(const [key, name] of [["ft-sidebar", "sidebar"], ["ft-pane", "pane"]]){const value = localStorage.getItem(key); if(value) document.documentElement.dataset[name] = value;}}catch(error){}</script>
+{# the folded sidebar is restored before the first paint, so the page never jumps #}
+<script>try{const value = localStorage.getItem("ft-sidebar"); if(value) document.documentElement.dataset.sidebar = value;}catch(error){}</script>
 <script src="/static/mp4demux.js?v={{ version }}"></script>
 <script src="/static/player.js?v={{ version }}"></script>
 <script src="/static/app.js?v={{ version }}"></script>

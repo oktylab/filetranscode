@@ -5,7 +5,6 @@
 :root{
   --bg:#ffffff;
   --card:#ffffff;
-  --pane:color-mix(in oklab,#000 8%,#fff);
   --field:#f4f4f5;
   --field-hover:#ececee;
   --line:#dbdbdb;
@@ -64,23 +63,34 @@ main{padding:1.6rem 2rem;max-width:1220px;min-width:0}
 main:has(>.oplayout){padding:0;max-width:none}
 .oplayout{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;min-height:100vh}
 
-/* side pane: a card a shade darker than the page, reaching under the sidebar's frame so its left corners never show; its
-   content keeps its width behind the edge as it folds */
-.controls{position:sticky;top:0;z-index:2;width:calc(var(--pane-width) + var(--pane-edge));height:100vh;min-width:0}
-.ready .controls{transition:width .32s var(--slide)}
-:root[data-pane="folded"] .controls{width:var(--pane-edge)}
-.pane-card{position:absolute;top:var(--frame-inset);bottom:var(--frame-inset);right:0;left:calc(-1 * (var(--frame-radius) + var(--pane-edge)));overflow:hidden;border-radius:var(--frame-radius);background:var(--pane);box-shadow:var(--frame-shadow)}
-.pane-card::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:var(--rim);pointer-events:none}
+/* side panes (the admin's side-panes.tsx): cards docked after the sidebar's frame, each a shade darker than the one before
+   (--tone), reaching under it past its corners so their left corners never show, earlier ones on top; only the outer one
+   casts the shadow. Each folds to its edge by the tab on its right edge, its tab 42px lower than the one before. */
+.controls{position:sticky;top:0;z-index:2;display:flex;height:100vh;min-width:0;margin:0;padding:0;background:transparent;border:none;border-radius:0;box-shadow:none}
+.pane{position:relative;z-index:var(--layer);flex:none;width:calc(var(--pane-width) + var(--pane-edge))}
+.ready .pane{transition:width .32s var(--slide)}
+.pane.folded{width:var(--pane-edge)}
+.pane-card{position:absolute;top:var(--frame-inset);bottom:var(--frame-inset);right:0;left:calc(-1 * (var(--frame-radius) + var(--pane-edge)));overflow:hidden;border-radius:var(--frame-radius);background:var(--tone)}
+.pane:last-child .pane-card{box-shadow:var(--frame-shadow)}
+/* the frame's inner glow, fainter down the stack, open where the tab joins: the tab carries it on along its own edge */
+.pane-card::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 3.2px 1px rgba(255,255,255,var(--glow)) inset;pointer-events:none;
+  -webkit-mask-image:linear-gradient(to bottom,#000 calc(50% - 19px + var(--step) * 42px),transparent calc(50% - 19px + var(--step) * 42px),transparent calc(50% + 19px + var(--step) * 42px),#000 calc(50% + 19px + var(--step) * 42px)),linear-gradient(#000,#000);
+  mask-image:linear-gradient(to bottom,#000 calc(50% - 19px + var(--step) * 42px),transparent calc(50% - 19px + var(--step) * 42px),transparent calc(50% + 19px + var(--step) * 42px),#000 calc(50% + 19px + var(--step) * 42px)),linear-gradient(#000,#000);
+  -webkit-mask-size:100% 100%,calc(100% - 6px) 100%;mask-size:100% 100%,calc(100% - 6px) 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;mask-composite:add}
 .pane-body{position:absolute;top:0;bottom:0;right:0;width:calc(var(--pane-width) + var(--pane-edge));overflow-y:auto;padding:1.9rem calc(var(--pane-edge) + .4rem) 1.2rem .9rem;scrollbar-width:thin;scrollbar-color:rgba(0,0,0,.18) transparent;transition:opacity .2s}
-:root[data-pane="folded"] .pane-body{opacity:0}
-.pane-tab-shape{position:absolute;top:calc(50% - 19px);left:100%;overflow:visible;pointer-events:none}
-.pane-tab-shape path{fill:var(--pane);filter:drop-shadow(7px 0 15px rgba(0,0,0,.12))}
-.pane-tab{position:absolute;top:calc(50% - 13px);right:-19px;width:26px;height:26px;padding:0;border:none;border-radius:50%;background:transparent;color:var(--muted);box-shadow:none;cursor:pointer;transition:color .15s}
+.pane.folded .pane-body{opacity:0}
+.pane-tab-shape{position:absolute;top:calc(50% - 19px + var(--step) * 42px);left:100%;overflow:visible;pointer-events:none}
+.pane-tab-shape .tab-fill{fill:var(--tone)}
+.pane:last-child .pane-tab-shape .tab-fill{filter:drop-shadow(7px 0 15px rgba(0,0,0,.12))}
+.pane-tab-shape .tab-glow{fill:none;stroke:#fff;stroke-opacity:var(--glow);stroke-width:2}
+.pane-tab{position:absolute;top:calc(50% - 13px + var(--step) * 42px);right:-19px;width:26px;height:26px;padding:0;border:none;border-radius:50%;background:transparent;color:var(--muted);box-shadow:none;cursor:pointer;transition:color .15s}
 .pane-tab .icon{width:14px;height:14px;transition:transform .32s var(--slide)}
 .pane-tab:hover{background:transparent;color:var(--text)}
-:root[data-pane="folded"] .pane-tab .icon{transform:rotate(180deg)}
-.controls form{background:transparent;border:none;border-radius:0;box-shadow:none;padding:0;margin-bottom:.6rem}
+.pane.folded .pane-tab .icon{transform:rotate(180deg)}
 .controls .grid{grid-template-columns:1fr;padding:0 .35rem}
+/* a section's pane says which it is; labels and slider tracks dark enough for the deeper panes' shade */
+.pane-title{margin:0 .35rem 1rem;font-size:1rem;font-weight:600;letter-spacing:-.01em;text-transform:capitalize;color:var(--text)}
+.controls label{color:rgba(0,0,0,.6)}
 .controls input,.controls textarea,.controls .picker-button,.controls .chip,.controls .dropzone,.controls .aspects .ratio{background:var(--card)}
 .controls .picker-button:hover,.controls .chip:hover,.controls .aspects .ratio:hover{background:#fafafa}
 .controls .chip:has(input:checked),.controls .aspects .ratio.on{background:var(--ink)}
@@ -89,12 +99,6 @@ h2{font-size:1.25rem;font-weight:700;letter-spacing:-.01em;margin-bottom:1.1rem}
 h3{font-size:.875rem;font-weight:600;margin:0 0 .45rem}
 
 form{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:1.3rem;margin-bottom:1rem}
-.section{margin:1.3rem 0 0}
-.section summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:.5rem;padding:.2rem .35rem;font-size:1rem;font-weight:600;text-transform:capitalize;color:var(--text);user-select:none}
-.section summary::-webkit-details-marker{display:none}
-.section summary::after{content:"";flex:none;margin-left:auto;width:16px;height:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center/16px;transform:rotate(-90deg);transition:transform .15s ease}
-.section[open] summary::after{transform:none}
-.section>.grid{padding-top:.7rem}
 .field>:not(label)+:not(label){margin-top:.45rem}
 label{display:block;margin:0 0 .3rem;font-size:.78rem;font-weight:500;color:var(--muted)}
 label output{float:right;color:var(--text);font-variant-numeric:tabular-nums;font-weight:500}
@@ -110,9 +114,9 @@ button{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;c
 button:hover{background:var(--field-hover)}
 button:active{transform:scale(.98)}
 button:focus-visible{box-shadow:0 0 0 3px rgba(0,0,0,.25)}
-form>button{margin:1.4rem .35rem 0;width:calc(100% - .7rem);height:2.5rem;background:var(--ink);color:#fff;font-size:.875rem;font-weight:600}
-form>button .icon{width:14px;height:14px}
-form>button:hover{background:#262626}
+button.run{margin:1.4rem .35rem 0;width:calc(100% - .7rem);height:2.5rem;background:var(--ink);color:#fff;font-size:.875rem;font-weight:600}
+button.run .icon{width:14px;height:14px}
+button.run:hover{background:#262626}
 
 .picker{position:relative;display:block;width:100%;min-width:0}
 .picker>select{display:none}
@@ -163,6 +167,17 @@ input[type="range"]:hover::-moz-range-thumb,input[type="range"]:focus-visible::-
 .grid>*{min-width:0}
 .field.span2,.span2{grid-column:1/-1}
 .group-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem .6rem}
+.group[data-tabs] .group-fields{grid-template-columns:minmax(0,1fr);gap:.75rem}
+.tabs{display:flex;align-items:center;height:2.15rem;margin:0 0 .75rem;padding:3px;border-radius:10px;background:rgba(0,0,0,.06)}
+.tabs button{flex:1;height:100%;padding:0 .9rem;border:none;border-radius:8px;background:transparent;box-shadow:none;color:var(--muted);text-transform:capitalize}
+.tabs button:hover{background:transparent;color:var(--text)}
+.tabs button:active{transform:none}
+.tabs button.on{background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.color-field{display:flex;align-items:center;gap:.5rem}
+.color-field input[type="color"]{flex:none;width:2.05rem;height:2.05rem;min-height:0;padding:0;border:none;border-radius:50%;background:none;box-shadow:none;cursor:pointer}
+.color-field input[type="color"]::-webkit-color-swatch-wrapper{padding:0}
+.color-field input[type="color"]::-webkit-color-swatch{border:none;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.color-field input[type="color"]::-moz-color-swatch{border:none;border-radius:50%}
 .group-fields label{font-size:.72rem}
 .row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
 .row .picker{width:auto}
@@ -323,17 +338,27 @@ figure figcaption a{color:var(--text)}
   .mobile-bar a:hover,.mobile-bar button:hover{background:transparent}
   .mobile-bar .icon{width:22px;height:22px;stroke-width:1.8}
   .mobile-bar .active .icon{stroke-width:2.6}
-  .controls,:root[data-pane="folded"] .controls{position:fixed;left:0;right:0;top:84px;bottom:60px;z-index:30;width:auto;height:auto;transform:none}
-  :root[data-pane="folded"] .controls{transform:translateY(calc(100% - var(--pane-edge)))}
-  .ready .controls{transition:transform .32s var(--slide)}
-  .pane-card{inset:0;border-radius:var(--frame-radius) var(--frame-radius) 0 0}
-  .pane-body{inset:0;width:auto;padding:1.4rem 1rem 1rem}
+  /* the panes as sheets rising from the bottom, one open at a time: folded, their edges stack along the bottom; with one open
+     they stack at the top above it, the open one in front (app.js syncPanes ranks them); tabs along their top edges */
+  .controls{position:fixed;left:0;right:0;top:84px;bottom:60px;z-index:30;display:block;height:auto;pointer-events:none}
+  .pane,.pane.folded{position:absolute;inset:0;width:auto;z-index:calc(1 + var(--rank,var(--step)));transform:translateY(calc(100% - (var(--count) - var(--rank,var(--step))) * var(--pane-edge)))}
+  .controls.raised .pane{transform:translateY(calc(var(--rank) * var(--pane-edge)))}
+  .controls.raised .pane.sheet-open{z-index:calc(1 + var(--count));transform:translateY(calc((var(--count) - 1) * var(--pane-edge)))}
+  .ready .pane{transition:transform .32s var(--slide)}
+  .pane-card{inset:0;border-radius:var(--frame-radius) var(--frame-radius) 0 0;pointer-events:auto}
+  .pane:last-child .pane-card{box-shadow:none}
+  .controls:not(.raised) .pane:last-child .pane-card,.pane.sheet-open .pane-card{box-shadow:var(--frame-shadow)}
+  .pane-card::after{-webkit-mask-image:none;mask-image:none}
+  .pane-body{inset:0;width:auto;padding:1.4rem 1rem calc(1rem + (var(--count) - 1) * var(--pane-edge))}
+  .pane .pane-body,.pane.folded .pane-body{opacity:0}
+  .pane.sheet-open .pane-body{opacity:1}
   .pane-tab-shape{display:none}
-  .pane-tab-shape-top{display:block;position:absolute;top:-19px;left:0;overflow:visible;pointer-events:none}
-  .pane-tab-shape-top path{fill:var(--pane);filter:drop-shadow(7px 0 15px rgba(0,0,0,.12))}
-  .pane-tab{top:-22.5px;left:22px;right:auto}
-  .pane-tab .icon{transform:rotate(-90deg)}
-  :root[data-pane="folded"] .pane-tab .icon{transform:rotate(90deg)}
+  .pane-tab-shape-top{display:block;position:absolute;top:-19px;left:calc(var(--step) * 46px);overflow:visible;pointer-events:none}
+  .pane-tab-shape-top path{fill:var(--tone)}
+  .controls:not(.raised) .pane:last-child .pane-tab-shape-top path,.pane.sheet-open .pane-tab-shape-top path{filter:drop-shadow(7px 0 15px rgba(0,0,0,.12))}
+  .pane-tab{top:-22.5px;left:calc(22px + var(--step) * 46px);right:auto;pointer-events:auto}
+  .pane-tab .icon,.pane.folded .pane-tab .icon{transform:rotate(90deg)}
+  .pane.sheet-open .pane-tab .icon{transform:rotate(-90deg)}
   .diagram{grid-template-columns:1fr}
   .frame{height:320px}
   .side{position:static;max-height:none}

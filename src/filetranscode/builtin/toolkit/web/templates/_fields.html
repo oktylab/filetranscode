@@ -41,8 +41,12 @@
 <input class="ratio-free" type="text" placeholder="W:H" spellcheck="false" size="6">
 </div></div>
 {% elif f.kind == "group" %}
-<div class="field span2 group"><label>{{ f.label }}</label>
-<div class="group-fields">{% for sub in f.fields %}{{ render(sub) }}{% endfor %}</div></div>
+<div class="field span2 group"{% if f.tabs %} data-tabs{% endif %}><label>{{ f.label }}</label>
+{% if f.tabs %}<div class="tabs">{% for tab in f.tabs %}<button type="button" data-tab="{{ tab }}"{% if loop.first %} class="on"{% endif %}>{{ tab }}</button>{% endfor %}</div>{% endif %}
+<div class="group-fields">{% for sub in f.fields %}{% if sub.tab %}<div class="tabbed" data-tab="{{ sub.tab }}">{{ render(sub) }}</div>{% else %}{{ render(sub) }}{% endif %}{% endfor %}</div></div>
+{% elif f.kind == "color" %}
+<div class="field"><label>{{ f.label }}</label>
+<div class="color-field"><input type="color" value="{{ f.default }}" data-swatch-for="{{ f.name }}" aria-label="{{ f.label }}"><input name="{{ f.name }}" value="{{ f.default }}" pattern="#[0-9a-fA-F]{6}" spellcheck="false"></div></div>
 {% elif f.kind == "model" %}
 <div class="field span2"><label>{{ f.label }}</label><textarea name="{{ f.name }}" rows="2" spellcheck="false" placeholder="{{ f.placeholder }}"></textarea></div>
 {% elif f.kind == "checkbox" %}

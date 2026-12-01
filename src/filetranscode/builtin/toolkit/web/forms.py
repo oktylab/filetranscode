@@ -96,11 +96,14 @@ def _rows(fields: dict[str, Any], registry: Registry, prefix: str = "") -> list[
         nested = model_of(field.annotation)
         if nested:
             # a model inside a section (edits.crop) gets its own fields, named by their path, under its own label
-            rows.append(_entry("group", f"{prefix}{name}", label=name.replace("_", " "), fields=_rows(nested.model_fields, registry, prefix=f"{prefix}{name}_")))
+            fields_ = _rows(nested.model_fields, registry, prefix=f"{prefix}{name}_")
+            # fields declaring a tab (ui(tab=...)) are shown one tab at a time, in the order the tabs first appear
+            tabs = list(dict.fromkeys(field["tab"] for field in fields_ if field.get("tab")))
+            rows.append(_entry("group", f"{prefix}{name}", label=name.replace("_", " "), fields=fields_, tabs=tabs))
             continue
         # the form name is the field's path (what the endpoint builds the config back from), the label its own name: its
         # section already says whose it is
-        rows.append({**_field(f"{prefix}{name}", field, registry), "label": name.replace("_", " ")})
+        rows.append({**_field(f"{prefix}{name}", field, registry), "label": name.replace("_", " "), **({"tab": hints["tab"]} if "tab" in hints else {})})
     return rows
 
 
@@ -110,6 +113,8 @@ def _field(name: str, field, registry: Registry) -> dict[str, Any]:
     hints = ui_of(field)
     if hints.get("widget") == "aspect":
         return _entry("aspect", name, options=hints.get("choices", []))
+    if hints.get("widget") == "color":
+        return _entry("color", name, default=field.default if isinstance(field.default, str) else "#000000")
     base = unwrap(field.annotation)
     choices = choices_of(hints, registry)
     if choices and get_origin(base) in (list, set):
@@ -117,7 +122,8 @@ def _field(name: str, field, registry: Registry) -> dict[str, Any]:
     if choices:
         return _entry("select", name, options=choices, selected=field.default if isinstance(field.default, str) else "")
     if hints.get("widget") == "range":
-        default = field.default if isinstance(field.default, (int, float)) else hints.get("low", 0)
+        # a field without a number default starts where its hints say (ui(start=...)), else at the range's low end
+        default = field.default if isinstance(field.default, (int, float)) else hints.get("start", hints.get("low", 0))
         return _entry("range", name, low=hints.get("low", 0), high=hints.get("high", 100), step=hints.get("step", 1), default=f"{default:g}", css=hints.get("css", ""))
     if base is bool:
         return _entry("checkbox", name)

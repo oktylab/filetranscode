@@ -310,6 +310,30 @@ function cropRegion(size, ratio, snap = "even"){
   return {x: x / size.w, y: y / size.h, w: w / size.w, h: h / size.h};
 }
 
+// The plan's mapping between the original and the result: the part of the original the picture shows (window, fractions
+// of the original) and where the picture lands on the result (picture, fractions of the result, snapped to pixels as the
+// library snaps it: PlacePlan.rect, on a grid of 2 for video, with Python's round half to even)
+function roundHalfEven(value){
+  const floor = Math.floor(value), rest = value - floor;
+  return rest > 0.5 ? floor + 1 : rest < 0.5 ? floor : (floor % 2 === 0 ? floor : floor + 1);
+}
+
+function pictureRect(place, width, height, step){
+  if(!place) return {x: 0, y: 0, w: width, h: height};
+  const snap = value => step * roundHalfEven(value / step);
+  const w = Math.max(step, Math.min(snap(place.width * width), width)), h = Math.max(step, Math.min(snap(place.height * height), height));
+  return {x: Math.min(snap(place.x * width), width - w), y: Math.min(snap(place.y * height), height - h), w, h};
+}
+
+function planMapping(plan, original){
+  if(!plan || !original || !original.width) return null;
+  const crop = plan.crop;
+  return {
+    window: crop ? {x: crop.x / original.width, y: crop.y / original.height, w: crop.width / original.width, h: crop.height / original.height} : {x: 0, y: 0, w: 1, h: 1},
+    place: plan.place || null,
+  };
+}
+
 const SYNC_NUDGE = 0.02;
 const SYNC_SNAP = 0.25;
 const DIVIDER_GRAB = 14;
@@ -326,6 +350,7 @@ class Comparator{
     this.divider = 0.5;
     this.zoom = {scale: 1, x: 0, y: 0};
     this.aspect = null;
+    this.mapping = null;
     this.filter = "";
     this.dragging = null;
     this.approx = false;
@@ -413,7 +438,20 @@ class Comparator{
   get duration(){ return this.master ? this.master.duration : 0; }
 
   setView(view){ this.view = view; this.render(); }
-  setAspect(ratio){ this.aspect = ratio; this.render(); }
+  // a new aspect picked after a run is a preview again: the run's mapping no longer holds
+  setAspect(ratio){ this.aspect = ratio; this.mapping = null; this.render(); }
+  setMapping(mapping){ this.mapping = mapping; this.render(); }
+
+  // in result pixels: the result, the picture on it, and the original laid out so each of its pixels lands on the one it became
+  _mapped_rects(resultSize){
+    const step = this.result && this.result.kind === "video" ? 2 : 1;
+    const picture = pictureRect(this.mapping.place, resultSize.w, resultSize.h, step);
+    const window = this.mapping.window;
+    const original = {w: picture.w / window.w, h: picture.h / window.h};
+    original.x = picture.x - window.x * original.w;
+    original.y = picture.y - window.y * original.h;
+    return {result: {x: 0, y: 0, w: resultSize.w, h: resultSize.h}, picture, original};
+  }
   setFilter(css){ this.filter = css; this.render(); }
 
   markers(){
@@ -533,6 +571,16 @@ class Comparator{
         result: resultSize ? fitRect(resultSize, {x: half.w + gap, y: 0, ...half}) : null,
         crop: null,
       };
+    }
+    if(this.mapping && originalSize && resultSize){
+      // one space holding the result and the original where the plan put it, fitted to the stage
+      const rects = this._mapped_rects(resultSize);
+      const left = Math.min(0, rects.original.x), top = Math.min(0, rects.original.y);
+      const right = Math.max(rects.result.w, rects.original.x + rects.original.w), bottom = Math.max(rects.result.h, rects.original.y + rects.original.h);
+      const space = fitRect({w: right - left, h: bottom - top}, {x: 0, y: 0, w, h});
+      const scale = space.w / (right - left);
+      const place = rect => ({x: space.x + (rect.x - left) * scale, y: space.y + (rect.y - top) * scale, w: rect.w * scale, h: rect.h * scale});
+      return {mode: "split", original: place(rects.original), result: place(rects.result), crop: place(rects.picture)};
     }
     const base = originalSize ? fitRect(originalSize, {x: 0, y: 0, w, h})
                : resultSize ? fitRect(resultSize, {x: 0, y: 0, w, h}) : null;
@@ -677,7 +725,8 @@ class Comparator{
 
   _drawCropWindow(context, base, canvasBox){
     const size = this.original && this.original.size.w ? this.original.size : null;
-    const region = size && this.aspect ? cropRegion(size, this._cropRatio(), this._cropSnap()) : null;
+    // after a run, the part of the original the picture shows; before one, the window the picked aspect would keep
+    const region = this.mapping ? this.mapping.window : size && this.aspect ? cropRegion(size, this._cropRatio(), this._cropSnap()) : null;
     if(!region) return;
     const rect = {x: base.x + region.x * base.w, y: base.y + region.y * base.h, w: region.w * base.w, h: region.h * base.h};
     context.save();

@@ -1,9 +1,30 @@
 {% import "_fields.html" as fields %}
-<form id="op" method="post" action="{{ api }}" enctype="multipart/form-data" autocomplete="off" data-api="{{ api }}"{% if media %} data-media="{{ media }}"{% endif %}{% if multiple %} data-multiple="1"{% endif %}{% if multiout %} data-multiout="1"{% endif %}>
+{# the controls, docked beside the sidebar like the admin's side panes (web/apps/admin side-panes.tsx): a pane for the
+   operation's own fields and its run, then one for each section of its config, each a shade darker than the one before
+   (4% more black, not the admin's 8%: five panes at 8% reach 40% and their labels stop reading),
+   reaching under it, its tab a step lower; the outer one casts the shadow. On phones each is a sheet from the bottom. #}
+{% set count = sections|length + 1 %}
+{% macro pane(id, label, step, count) %}
+<div class="pane{% if step %} folded{% endif %}" data-pane="{{ id }}" style="--step:{{ step }};--layer:{{ count - step }};--tone:color-mix(in oklab,#000 {{ 8 + step * 4 }}%,#fff);--glow:{{ [1 - step * 0.25, 0.4]|max }}">
+<div class="pane-card"><div class="pane-body"{% if step %} inert{% endif %}>{{ caller() }}</div></div>
+<svg class="pane-tab-shape" width="20" height="38" aria-hidden="true">
+  <defs><clipPath id="pane-tab-{{ step }}"><path d="M -1 0 L 0 0 A 6 6 0 0 0 6 6 A 13 13 0 0 1 6 32 A 6 6 0 0 0 0 38 L -1 38 Z"/></clipPath><filter id="pane-glow-{{ step }}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6"/></filter></defs>
+  <path class="tab-fill" d="M -1 0 L 0 0 A 6 6 0 0 0 6 6 A 13 13 0 0 1 6 32 A 6 6 0 0 0 0 38 L -1 38 Z"/>
+  <path class="tab-glow" d="M 0 0 A 6 6 0 0 0 6 6 A 13 13 0 0 1 6 32 A 6 6 0 0 0 0 38" clip-path="url(#pane-tab-{{ step }})" filter="url(#pane-glow-{{ step }})"/>
+</svg>
+<svg class="pane-tab-shape-top" width="55" height="19" viewBox="0 -19 55 19" aria-hidden="true"><path d="M 16 1 L 16 0 A 6 6 0 0 0 22 -6 A 13 13 0 0 1 48 -6 A 6 6 0 0 0 54 0 L 54 1 Z"/></svg>
+<button type="button" class="pane-tab" title="{{ label }}" aria-label="fold or open {{ label }}"><svg class="icon"><use href="/static/icons.svg#chevron-left"/></svg></button>
+</div>
+{% endmacro %}
+<form id="op" class="controls" method="post" action="{{ api }}" enctype="multipart/form-data" autocomplete="off" data-api="{{ api }}"{% if media %} data-media="{{ media }}"{% endif %}{% if multiple %} data-multiple="1"{% endif %}{% if multiout %} data-multiout="1"{% endif %} style="--count:{{ count }}">
+{% call pane("main", op, 0, count) %}
 {% if params %}<div class="grid">{% for f in params %}{{ fields.render(f) }}{% endfor %}</div>{% endif %}
-{% for section in sections %}
-<details class="section"><summary>{{ section.legend }}</summary><div class="grid">{% for f in section.fields %}{{ fields.render(f) }}{% endfor %}</div></details>
-{% endfor %}
-<button><svg class="icon"><use href="/static/icons.svg#run"/></svg>run {{ op }}</button>
-</form>
+<button class="run"><svg class="icon"><use href="/static/icons.svg#run"/></svg>run {{ op }}</button>
 <div id="status"></div>
+{% endcall %}
+{% for section in sections %}
+{% call pane(section.legend, section.legend, loop.index, count) %}<h2 class="pane-title">{{ section.legend }}</h2><div class="grid">{% for f in section.fields %}{{ fields.render(f) }}{% endfor %}</div>{% endcall %}
+{% endfor %}
+</form>
+{# the pane left open, before the first paint; the operation's when this page has no such pane #}
+<script>{let open = null; try{open = localStorage.getItem("ft-pane");}catch(error){} if(!document.querySelector(`#op > .pane[data-pane="${CSS.escape(open || "")}"]`)) open = "main"; for(const pane of document.querySelectorAll("#op > .pane")){pane.classList.toggle("folded", pane.dataset.pane !== open); pane.querySelector(".pane-body").inert = matchMedia("(max-width:767px)").matches || pane.dataset.pane !== open;}}</script>
