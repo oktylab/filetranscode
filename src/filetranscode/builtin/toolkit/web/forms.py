@@ -96,9 +96,11 @@ def _rows(fields: dict[str, Any], registry: Registry, prefix: str = "") -> list[
         nested = model_of(field.annotation)
         if nested:
             # a model inside a section (edits.crop) gets its own fields, named by their path, under its own label
-            rows.append(_entry("group", f"{prefix}{name}", fields=_rows(nested.model_fields, registry, prefix=f"{prefix}{name}_")))
+            rows.append(_entry("group", f"{prefix}{name}", label=name.replace("_", " "), fields=_rows(nested.model_fields, registry, prefix=f"{prefix}{name}_")))
             continue
-        rows.append(_field(f"{prefix}{name}", field, registry))
+        # the form name is the field's path (what the endpoint builds the config back from), the label its own name: its
+        # section already says whose it is
+        rows.append({**_field(f"{prefix}{name}", field, registry), "label": name.replace("_", " ")})
     return rows
 
 
