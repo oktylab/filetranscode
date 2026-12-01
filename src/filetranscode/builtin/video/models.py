@@ -2,6 +2,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..toolkit.output_resolve import OutputData
 from ..toolkit.web import ui
 
 
@@ -251,6 +252,15 @@ class Chunk(Model):
     # the source time the chunk covers, from its first frame to the next chunk's (the last one to the source's end),
     # as the cut found it: a chunk file's own length ends at its last frame and misses the gap to the next one
     duration: float
+
+
+###########################################################################################################
+###########################################################################################################
+class ChunkFile(OutputData):
+    """A chunk of a split, pending in a fanout or a merge: the file, the source time it covers (Chunk.duration) and, once
+    chunk_plans derived it, the plan it exports with, whose length is how long it lasts in the merged output."""
+    duration: float | None = None
+    plan: "ExportPlan | None" = None
 
 
 ###########################################################################################################

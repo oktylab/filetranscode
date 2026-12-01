@@ -18,7 +18,7 @@ if PYAV:
     from .engines.pyav import PyAvEngine
 if MOVIEPY:
     from .engines.moviepy import MoviePyEngine
-from .fanout import AdoptChunks, AdoptPlan, FanOutExport, MergeLengths, SplitChunks
+from .fanout import AdoptChunks, AdoptPlan, FanOutExport, PlanChunks, SplitChunks
 from .models import Chunk, ExportPlan, VideoMetadata, VideoPreset
 from .planner import Copy, PlanAction, PlanAudio, PlanCodec, PlanCrop, PlanEdits, PlanFrameRate, PlanGeometry, PlanLimits
 from .presets import PRESETS, Preset, PresetIndex
@@ -200,8 +200,8 @@ class VideoPipeline(Pipeline):
             InputListResolver(self._registry, f"{self.name}.resolve"),
             Branch(
                 selector=lambda ctx: "given" if getattr(ctx.params, "plan", None) else "none",
-                given=Sequence(AdoptChunks(), self.ref("resolve"), self.engine_operation("probe"), AdoptPlan(), MergeLengths()),
-                none=Noop(),
+                given=Sequence(AdoptChunks(), self.ref("resolve"), self.engine_operation("probe"), AdoptPlan(), PlanChunks()),
+                none=AdoptChunks(),
             ),
             self.engine_operation("merge"),
             Set(probe="after"),

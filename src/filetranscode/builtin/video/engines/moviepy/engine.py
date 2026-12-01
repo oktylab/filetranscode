@@ -11,7 +11,7 @@ from .....exceptions import ProbeError, UnsatisfiableError
 from ....toolkit.engine import Engine, operation, probing
 from ....toolkit.output_resolve import OutputData
 from ...formats import audio_codec_of, format_for_extension, format_of, segment_format
-from ...models import AudioMetadata, VideoMetadata
+from ...models import AudioMetadata, ChunkFile, VideoMetadata
 from ...css import transform
 from ...rate import traits_of
 from ..ffmpeg.rate import rate_args
@@ -119,13 +119,12 @@ class MoviePyEngine(Engine):
         format, extension = segment_format(metadata.container)
         seconds = ctx.params.chunk_seconds
         encoder = pick_encoder(FFMPEG_BINARY, traits_of(metadata.codec).encoders)
-        chunks: list[OutputData] = []
+        chunks: list[ChunkFile] = []
         with VideoFileClip(ctx.input[0].path) as clip:
             count = max(1, math.ceil(clip.duration / seconds))
             # the cuts are exact times, so each chunk covers exactly its section
-            ctx.spans = [min((index + 1) * seconds, clip.duration) - index * seconds for index in range(count)]
             for index in range(count):
-                data = OutputData()
+                data = ChunkFile(duration=min((index + 1) * seconds, clip.duration) - index * seconds)
                 path = data.temp(suffix=f".{extension}")
                 section = clip.subclipped(index * seconds, min((index + 1) * seconds, clip.duration))
                 if metadata.sar != 1.0:
@@ -141,14 +140,14 @@ class MoviePyEngine(Engine):
     #####################################################
     @operation
     async def merge(self, ctx):
-        chunks = ctx.output or ctx.input
+        chunks = ctx.output
         infos = ffmpeg_parse_infos(chunks[0].path)
         extension = os.path.splitext(str(chunks[0].raw_path or ""))[1].lstrip(".").lower()
         format = format_for_extension(extension) or "mp4"
         encoder = pick_encoder(FFMPEG_BINARY, traits_of(infos.get("video_codec_name") or "h264").encoders)
         clips = [VideoFileClip(data.path) for data in chunks]
         # placed by the length each plan gives, as in the ffmpeg engine
-        merged = concatenate_videoclips([clip.with_duration(length) for clip, length in zip(clips, ctx.lengths)] if ctx.lengths else clips)
+        merged = concatenate_videoclips([clip.with_duration(data.plan.length) if data.plan is not None else clip for clip, data in zip(clips, chunks)])
         delivered = OutputData()
         path = delivered.temp(suffix=f".{format_of(format).extension}")
         merged.write_videofile(path, codec=encoder, logger=None)

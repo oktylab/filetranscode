@@ -8,8 +8,8 @@ from ...core.core import Node
 from ...core.trace import span
 from ...exceptions import UnsatisfiableError
 from ..toolkit.introspect import param
-from ..toolkit.output_resolve import AsBytes, OutputData
-from .models import Chunk, resamples
+from ..toolkit.output_resolve import AsBytes
+from .models import Chunk, ChunkFile, resamples
 
 CHUNK_BITRATE_FACTOR = 0.88
 CHUNK_CAP_FACTOR = 0.85
@@ -26,9 +26,9 @@ class AdoptPlan(Node):
 ###########################################################################################################
 ###########################################################################################################
 class AdoptChunks(Node):
-    # merge given the source: the listed chunks become the pending outputs, so the source can take the input slot
+    # merge: the listed chunks become the pending outputs, so the source (given one) can take the input slot
     async def __call__(self, ctx):
-        ctx.output = [OutputData(raw_path=data.raw_path, raw_stream=data.raw_stream, raw_bytes=data.raw_bytes) for data in ctx.input]
+        ctx.output = [ChunkFile(raw_path=data.raw_path, raw_stream=data.raw_stream, raw_bytes=data.raw_bytes) for data in ctx.input]
         return ctx
 
 
@@ -37,18 +37,21 @@ class AdoptChunks(Node):
 class SplitChunks(Node):
     # split's result: each chunk with the source time it covers, which chunk_plans and merge need
     async def __call__(self, ctx):
-        ctx.out = [Chunk(output=output, duration=duration) for output, duration in zip(ctx.out, ctx.spans, strict=True)]
+        ctx.out = [Chunk(output=output, duration=data.duration) for output, data in zip(ctx.out, ctx.output, strict=True)]
         return ctx
 
 
 ###########################################################################################################
 ###########################################################################################################
-class MergeLengths(Node):
-    # merge given the plan and the split's durations: each chunk lasts the length its plan gives, in the order kept
+class PlanChunks(Node):
+    # merge given the plan and the split's durations: each chunk takes its duration and the plan chunk_plans derives for it,
+    # in the order kept (the chunks the trim drops are not listed)
     async def __call__(self, ctx):
         durations = getattr(ctx.params, "durations", None)
         if ctx.plan is not None and durations:
-            ctx.lengths = [plan.length for plan in chunk_plans(ctx.plan, durations) if plan]
+            kept = [(duration, plan) for duration, plan in zip(durations, chunk_plans(ctx.plan, durations)) if plan]
+            for chunk, (duration, plan) in zip(ctx.output, kept, strict=True):
+                chunk.duration, chunk.plan = duration, plan
         return ctx
 
 
@@ -71,13 +74,13 @@ class FanOutExport(Node):
                 with span("Chunk", str(index)):
                     return await self.pipeline.export(input=chunk.bytes_, output=AsBytes(), config=config, plan=plan)
 
-        kept = [(chunk, plan) for chunk, plan in zip(ctx.output, chunk_plans(ctx.plan, ctx.spans)) if plan]
-        ctx.lengths = [plan.length for _, plan in kept]
+        kept = [(chunk, plan) for chunk, plan in zip(ctx.output, chunk_plans(ctx.plan, [chunk.duration for chunk in ctx.output])) if plan]
         delivered = await asyncio.gather(*(export_chunk(index, chunk, plan) for index, (chunk, plan) in enumerate(kept)))
         for chunk in ctx.output:
             chunk.cleanup()
         # the exported chunks are the pending outputs merge reassembles; the source stays as the input (its soundtrack)
-        ctx.output = [OutputData(raw_bytes=data.getvalue() if isinstance(data, io.BytesIO) else bytes(data)) for data in delivered]
+        ctx.output = [ChunkFile(raw_bytes=data.getvalue() if isinstance(data, io.BytesIO) else bytes(data), duration=chunk.duration, plan=plan)
+                      for (chunk, plan), data in zip(kept, delivered, strict=True)]
         return ctx
 
 

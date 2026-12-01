@@ -13,7 +13,7 @@ from .....exceptions import EngineError, ProbeError
 from ....toolkit.engine import Engine, operation, probing
 from ....toolkit.output_resolve import OutputData
 from ...formats import format_of, segment_format
-from ...models import AudioMetadata, VideoMetadata
+from ...models import AudioMetadata, ChunkFile, VideoMetadata
 from ..encoders import pick_encoder
 from .filters import audio_filters, frame_image_graph, output_fps, video_filters
 from .rate import rate_args
@@ -235,10 +235,10 @@ class FfmpegEngine(Engine):
             # stream's decode delay; the first one is written as 0, so it is read off the first chunk itself
             first = await asyncio.to_thread(subprocess.run, [PROBE_BINARY, "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", pattern % 0], capture_output=True, text=True)
             starts = [float(first.stdout.strip() or 0), *(start for start, _ in bounds[1:])]
-            ctx.spans = [following - start for start, following in zip(starts, [*starts[1:], bounds[-1][1]])]
+            spans = [following - start for start, following in zip(starts, [*starts[1:], bounds[-1][1]])]
             chunks = []
-            for path in sorted(glob(os.path.join(workdir, f"chunk_*.{extension}"))):
-                data = OutputData()
+            for path, duration in zip(sorted(glob(os.path.join(workdir, f"chunk_*.{extension}"))), spans, strict=True):
+                data = ChunkFile(duration=duration)
                 target = data.temp(suffix=f".{extension}")
                 os.replace(path, target)
                 data.path = target
@@ -252,17 +252,17 @@ class FfmpegEngine(Engine):
     #####################################################
     @operation
     async def merge(self, ctx):
-        chunks = ctx.output or ctx.input
+        chunks = ctx.output
         sniff = await asyncio.to_thread(subprocess.run, [PROBE_BINARY, "-v", "error", "-show_entries", "format=format_name", "-of", "csv=p=0", *_input_args(chunks[0].path), chunks[0].path], capture_output=True, text=True)
         format, _ = segment_format(sniff.stdout.strip())
         delivered = OutputData()
         listing = delivered.temp(suffix=".txt")
         with open(listing, "w") as handle:
-            for index, data in enumerate(chunks):
+            for data in chunks:
                 handle.write(f"file '{data.path}'\n")
-                if ctx.lengths:
+                if data.plan is not None:
                     # placed by the length its plan gives: a chunk file ends at its last frame, short of the next chunk's start
-                    handle.write(f"duration {ctx.lengths[index]:.6f}\n")
+                    handle.write(f"duration {data.plan.length:.6f}\n")
         # the concat demuxer refuses non-file protocols in its listed entries unless
         # explicitly whitelisted, so a remote-URL resolver (e.g. a presigned S3 GET)
         # needs this even though ffmpeg allows the same URL directly as a top-level -i

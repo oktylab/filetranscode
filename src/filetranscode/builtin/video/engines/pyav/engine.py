@@ -8,7 +8,7 @@ from .....exceptions import ProbeError, UnsatisfiableError
 from ....toolkit.engine import Engine, operation, probing
 from ....toolkit.output_resolve import OutputData
 from ...formats import segment_format
-from ...models import AudioMetadata, VideoMetadata
+from ...models import AudioMetadata, ChunkFile, VideoMetadata
 from .audio import audio_out, transcode_audio
 from .codecs import pick_encoder, rate_options
 from .filters import audio_graph, build_graph, drain_graph, filtered, video_steps
@@ -288,7 +288,7 @@ class PyAvEngine(Engine):
     async def split(self, ctx):
         format, extension = segment_format(ctx.metadata.before[0].container)
         seconds = ctx.params.chunk_seconds
-        chunks: list[OutputData] = []
+        chunks: list[ChunkFile] = []
         with _open(ctx.input[0]) as source:
             video = source.streams.video[0]
             streams = [video, *source.streams.audio[:1]]
@@ -306,7 +306,7 @@ class PyAvEngine(Engine):
                     if sink is not None:
                         sink.close()
                     boundary = float(packet.dts * packet.time_base) + seconds
-                    data = OutputData()
+                    data = ChunkFile()
                     path = data.temp(suffix=f".{extension}")
                     data.path = path
                     chunks.append(data)
@@ -325,7 +325,8 @@ class PyAvEngine(Engine):
             if sink is not None:
                 sink.close()
         # each chunk covers the source from its first frame to the next chunk's, the last one to the source's end
-        ctx.spans = [following - start for start, following in zip(starts, [*starts[1:], end])]
+        for chunk, start, following in zip(chunks, starts, [*starts[1:], end], strict=True):
+            chunk.duration = following - start
         ctx.output += chunks
         return ctx
 
@@ -333,17 +334,17 @@ class PyAvEngine(Engine):
     #####################################################
     @operation
     async def merge(self, ctx):
-        chunks = ctx.output or ctx.input
+        chunks = ctx.output
         with av.open(io.BytesIO(chunks[0].bytes_)) as first:
             format, _ = segment_format(first.format.name)
         delivered = OutputData()
         listing = delivered.temp(suffix=".txt")
         with open(listing, "w") as handle:
-            for index, data in enumerate(chunks):
+            for data in chunks:
                 handle.write(f"file '{data.path}'\n")
-                if ctx.lengths:
+                if data.plan is not None:
                     # placed by the length its plan gives, as in the ffmpeg engine
-                    handle.write(f"duration {ctx.lengths[index]:.6f}\n")
+                    handle.write(f"duration {data.plan.length:.6f}\n")
         buffer = io.BytesIO()
         with av.open(listing, format="concat", options={"safe": "0"}) as source, av.open(buffer, "w", format=format) as sink:
             streams = [stream for stream in source.streams if stream.type in ("video", "audio")]
