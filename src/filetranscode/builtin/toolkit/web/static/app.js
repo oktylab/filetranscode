@@ -913,7 +913,11 @@ function enableTransport(){
   transportFrame = requestAnimationFrame(tick);
 }
 
-window.addEventListener("resize", () => comparator && comparator.resize());
+// the canvas's pixels follow its size on screen, whatever changes it: the window, a side pane folding or opening, the sidebar
+document.addEventListener("DOMContentLoaded", () => {
+  const stage = document.getElementById("stagecanvas");
+  if(stage) new ResizeObserver(() => comparator && comparator.resize()).observe(stage);
+});
 document.addEventListener("change", event => {
   if(event.target.closest && event.target.closest(".aspects") && comparator) comparator.setAspect(parseAspect(aspectValue()));
 });

@@ -128,10 +128,26 @@ def _field(name: str, field, registry: Registry) -> dict[str, Any]:
     if base is bool:
         return _entry("checkbox", name)
     if base in (int, float):
-        return _entry("number", name)
+        low, high = _bounds(field)
+        return _entry("number", name, low=low, high=high, placeholder=_span(low, high))
     if get_origin(base) in (list, set):
         return _entry("text", name, placeholder="space separated")
     return _entry("text", name, placeholder="")
+
+
+def _bounds(field) -> tuple[float | None, float | None]:
+    # the inclusive bounds a number field declares (Field(ge=..., le=...)), the ones an input's min and max can hold
+    low = next((item.ge for item in field.metadata if getattr(item, "ge", None) is not None), None)
+    high = next((item.le for item in field.metadata if getattr(item, "le", None) is not None), None)
+    return low, high
+
+
+def _span(low: float | None, high: float | None) -> str:
+    if low is not None and high is not None:
+        return f"{low:g} to {high:g}"
+    if low is not None:
+        return f"{low:g} or more"
+    return f"{high:g} or less" if high is not None else ""
 
 
 def _entry(kind: str, name: str, **extra: Any) -> dict[str, Any]:

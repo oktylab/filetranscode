@@ -52,7 +52,7 @@
 {% elif f.kind == "checkbox" %}
 <div class="field"><label class="switch"><span>{{ f.label }}</span><input type="checkbox" name="{{ f.name }}" value="true"><i></i></label></div>
 {% elif f.kind == "number" %}
-<div class="field"><label>{{ f.label }}</label><input type="number" step="any" name="{{ f.name }}"></div>
+<div class="field"><label>{{ f.label }}</label><input type="number" step="any" name="{{ f.name }}"{% if f.low is not none %} min="{{ f.low }}"{% endif %}{% if f.high is not none %} max="{{ f.high }}"{% endif %}{% if f.placeholder %} placeholder="{{ f.placeholder }}"{% endif %}></div>
 {% else %}
 <div class="field"><label>{{ f.label }}</label><input name="{{ f.name }}"{% if f.placeholder %} placeholder="{{ f.placeholder }}"{% endif %}></div>
 {% endif %}
