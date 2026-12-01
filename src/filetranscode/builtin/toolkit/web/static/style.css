@@ -162,6 +162,8 @@ input[type="range"]:hover::-moz-range-thumb,input[type="range"]:focus-visible::-
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:.85rem 1.2rem}
 .grid>*{min-width:0}
 .field.span2,.span2{grid-column:1/-1}
+.group-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem .6rem}
+.group-fields label{font-size:.72rem}
 .row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
 .row .picker{width:auto}
 .chips{display:flex;gap:.3rem;flex-wrap:wrap}

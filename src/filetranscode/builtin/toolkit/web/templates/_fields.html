@@ -40,6 +40,9 @@
 {% for option in f.options %}<button type="button" class="ratio" data-value="{{ option }}"><i style="aspect-ratio:{{ option.replace(':', '/') }}"></i>{{ option }}</button>{% endfor %}
 <input class="ratio-free" type="text" placeholder="W:H" spellcheck="false" size="6">
 </div></div>
+{% elif f.kind == "group" %}
+<div class="field span2 group"><label>{{ f.label }}</label>
+<div class="group-fields">{% for sub in f.fields %}{{ render(sub) }}{% endfor %}</div></div>
 {% elif f.kind == "model" %}
 <div class="field span2"><label>{{ f.label }}</label><textarea name="{{ f.name }}" rows="2" spellcheck="false" placeholder="{{ f.placeholder }}"></textarea></div>
 {% elif f.kind == "checkbox" %}

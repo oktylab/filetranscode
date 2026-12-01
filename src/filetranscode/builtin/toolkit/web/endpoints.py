@@ -80,7 +80,7 @@ class OpEndpoint(Node):
         for name, field in config_cls.model_fields.items():
             nested = model_of(field.annotation)
             if nested:
-                group = {sub: _parse(values[f"{name}_{sub}"], subfield.annotation) for sub, subfield in nested.model_fields.items() if values.get(f"{name}_{sub}", "") != ""}
+                group = _grouped(values, f"{name}_", nested)
                 if group:
                     data[name] = group
             elif values.get(name, "") != "":
@@ -136,6 +136,22 @@ def inspect_node(node: Any, registry: Registry, seen: set[str]) -> dict[str, Any
         if node.name not in seen:
             data["target"] = inspect_node(registry.get(node.name), registry, seen | {node.name})
     return data
+
+
+###########################################################################################################
+###########################################################################################################
+def _grouped(values: dict[str, str], prefix: str, model: type[BaseModel]) -> dict[str, Any]:
+    # a model's fields from the form, each named by its path (a model inside it, edits.crop, by its own path further down)
+    group: dict[str, Any] = {}
+    for sub, subfield in model.model_fields.items():
+        nested = model_of(subfield.annotation)
+        if nested:
+            inner = _grouped(values, f"{prefix}{sub}_", nested)
+            if inner:
+                group[sub] = inner
+        elif values.get(f"{prefix}{sub}", "") != "":
+            group[sub] = _parse(values[f"{prefix}{sub}"], subfield.annotation)
+    return group
 
 
 ###########################################################################################################

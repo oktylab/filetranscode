@@ -93,6 +93,11 @@ def _rows(fields: dict[str, Any], registry: Registry, prefix: str = "") -> list[
             rows.append(_entry("dual", f"{prefix}{stem}", label=stem.replace("_", " "), min_name=f"{prefix}{stem}_start", max_name=f"{prefix}{stem}_end",
                                low=hints.get("low", 0), high=hints.get("high", 100), step=hints.get("step", 1)))
             continue
+        nested = model_of(field.annotation)
+        if nested:
+            # a model inside a section (edits.crop) gets its own fields, named by their path, under its own label
+            rows.append(_entry("group", f"{prefix}{name}", fields=_rows(nested.model_fields, registry, prefix=f"{prefix}{name}_")))
+            continue
         rows.append(_field(f"{prefix}{name}", field, registry))
     return rows
 
