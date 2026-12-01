@@ -212,9 +212,11 @@ class PlanHdr(Node):
         # a png's HDR is the source's own pq or hlg pixels, which take no color filter and no sRGB conversion, so those deliver SDR
         own_pixels = plan.format == "png" and (plan.srgb or config.filters != Filters())
         plan.hdr = config.photo_constraints.hdr and metadata.hdr in format_of(plan.format).hdr and not own_pixels
-        if metadata.hdr != "gain_map" and not plan.hdr:
-            # pq or hlg values shown without their cICP chunk look washed out, so an SDR delivery tone-maps them
-            plan.reasons.append("tonemap")
+        if plan.hdr:
+            return ctx
+        # an SDR delivery is always encoded, a copy keeps the source's HDR: a gain map is dropped (the encode writes the
+        # base image only), and pq or hlg values shown without their cICP chunk look washed out, so they are tone-mapped
+        plan.reasons.append("gain_map" if metadata.hdr == "gain_map" else "tonemap")
         return ctx
 
 
