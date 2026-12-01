@@ -39,8 +39,12 @@ class OpEndpoint(Node):
             result = result.getvalue()
         if isinstance(result, (bytes, bytearray)):
             ctx.body = bytes(result)
-        elif isinstance(result, list) and result and all(isinstance(chunk, (bytes, bytearray, io.BytesIO)) for chunk in result):
-            ctx.parts = [chunk.getvalue() if isinstance(chunk, io.BytesIO) else bytes(chunk) for chunk in result]
+        elif isinstance(result, list) and result and all(_delivered(item) is not None for item in result):
+            # files (fanout's), or results each carrying its file as its output (split's chunks): the files are the parts,
+            # what else each result says (a chunk's duration) its details
+            ctx.parts = [_delivered(item) for item in result]
+            if all(isinstance(item, BaseModel) for item in result):
+                ctx.result = [jsonable(item.model_dump(exclude={"output"})) for item in result]
             ctx.body = _zipped(ctx.parts)
             ctx.content_type = "application/zip"
             ctx.headers["X-Chunks"] = str(len(result))
@@ -136,6 +140,16 @@ def inspect_node(node: Any, registry: Registry, seen: set[str]) -> dict[str, Any
         if node.name not in seen:
             data["target"] = inspect_node(registry.get(node.name), registry, seen | {node.name})
     return data
+
+
+###########################################################################################################
+###########################################################################################################
+def _delivered(item: Any) -> bytes | None:
+    # a delivered file's bytes: the item itself, or the output of a result that carries its file (a split chunk)
+    value = item.output if isinstance(item, BaseModel) and hasattr(item, "output") else item
+    if isinstance(value, io.BytesIO):
+        return value.getvalue()
+    return bytes(value) if isinstance(value, (bytes, bytearray)) else None
 
 
 ###########################################################################################################

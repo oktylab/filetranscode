@@ -41,6 +41,7 @@ def format_route(name: str):
 class PhotoPipeline(Pipeline):
     name = "photo"
     media = "image"
+    icon = "photo"
     config_cls = PhotoConfig
     context_cls = PhotoContext
 

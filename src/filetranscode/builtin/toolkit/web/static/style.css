@@ -298,28 +298,60 @@ figure figcaption a{color:var(--text)}
 .tree .folded>.fold{transform:rotate(-90deg)}
 .tree .kids{border-left:1px solid var(--line);margin:.05rem 0 .5rem .65rem;padding:.05rem 0 .05rem 1.05rem}
 
-@media(max-width:1000px){
-.oplayout{grid-template-columns:1fr;min-height:0}
-.controls,:root[data-pane="folded"] .controls{position:relative;width:auto;height:auto;margin:var(--frame-inset) var(--frame-inset) 0 0}
-.pane-card{position:relative;inset:auto;left:auto}
-.pane-body,:root[data-pane="folded"] .pane-body{position:static;width:auto;opacity:1;padding:1.6rem 1rem 1rem}
-.pane-tab,.pane-tab-shape{display:none}
-.controls .grid{grid-template-columns:repeat(auto-fill,minmax(215px,1fr))}
-.work{padding:1.1rem}
-}
-@media(max-width:880px){
-  .shell,:root[data-sidebar="folded"] .shell{grid-template-columns:1fr}
-  .sidebar{position:relative;height:auto}
-  .groups{overflow:visible}
+/* phones only: the bar and its menu, the top edge tab of a pane sheet */
+.mobile-bar,.pane-tab-shape-top{display:none}
+
+/* below the admin's xl breakpoint the sidebar is its icon rail, whatever it was left as */
+@media(max-width:1279px){
+  :root{--sidebar:88px}
+  .sidebar .label{opacity:0;width:0}
+  .sidebar h3{height:1px;margin:.6rem 9px;padding:0;font-size:0;background:var(--line)}
+  .sidebar h3:first-child{display:none}
   .fold-sidebar{display:none}
-  :root[data-sidebar="folded"] .sidebar .label{opacity:1;width:auto}
-  :root[data-sidebar="folded"] .sidebar h3{height:auto;margin:.9rem 0 .25rem;padding-left:.7rem;font-size:.75rem;background:none}
-  .controls,:root[data-pane="folded"] .controls{margin-left:var(--frame-inset)}
-  main{padding:1.1rem}
+}
+
+/* below the admin's md breakpoint: the sidebar's pages go to a bar along the bottom and a menu sheet, and the side pane is
+   a sheet over the page, folded to its top edge and its tab above the bar */
+@media(max-width:767px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .sidebar{display:none}
+  main,main:has(>.oplayout){padding:1.1rem 1rem calc(60px + 1.5rem)}
+  .oplayout{grid-template-columns:minmax(0,1fr);min-height:0}
+  .work{padding:0}
+  .mobile-bar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);min-height:60px;padding:0 16px env(safe-area-inset-bottom);background:var(--card);border-top:.33px solid rgba(0,0,0,.15)}
+  .mobile-bar a,.mobile-bar button{display:flex;align-items:center;justify-content:center;width:auto;padding:0;border:none;border-radius:0;background:transparent;box-shadow:none;color:var(--text)}
+  .mobile-bar a:hover,.mobile-bar button:hover{background:transparent}
+  .mobile-bar .icon{width:22px;height:22px;stroke-width:1.8}
+  .mobile-bar .active .icon{stroke-width:2.6}
+  .controls,:root[data-pane="folded"] .controls{position:fixed;left:0;right:0;top:84px;bottom:60px;z-index:30;width:auto;height:auto;transform:none}
+  :root[data-pane="folded"] .controls{transform:translateY(calc(100% - var(--pane-edge)))}
+  .ready .controls{transition:transform .32s var(--slide)}
+  .pane-card{inset:0;border-radius:var(--frame-radius) var(--frame-radius) 0 0}
+  .pane-body{inset:0;width:auto;padding:1.4rem 1rem 1rem}
+  .pane-tab-shape{display:none}
+  .pane-tab-shape-top{display:block;position:absolute;top:-19px;left:0;overflow:visible;pointer-events:none}
+  .pane-tab-shape-top path{fill:var(--pane);filter:drop-shadow(7px 0 15px rgba(0,0,0,.12))}
+  .pane-tab{top:-22.5px;left:22px;right:auto}
+  .pane-tab .icon{transform:rotate(-90deg)}
+  :root[data-pane="folded"] .pane-tab .icon{transform:rotate(90deg)}
   .diagram{grid-template-columns:1fr}
   .frame{height:320px}
   .side{position:static;max-height:none}
 }
+
+/* the menu: a sheet over the dimmed page, a card for each page under its pipeline's name */
+.menu-sheet{position:fixed;inset:0;z-index:200}
+.menu-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.25);animation:fade-in .25s forwards}
+.menu-card{position:absolute;left:0;right:0;bottom:0;max-height:calc(100vh - 6rem);overflow-y:auto;padding:0 15.67px 43px;border-radius:16px 16px 0 0;background:var(--card);animation:sheet-up .25s var(--slide) forwards}
+.menu-card .grabber{width:2.3rem;height:.28rem;margin:.75rem auto 1rem;border-radius:999px;background:#dbdbdb}
+.menu-card h2{margin:0 0 1rem;text-align:center;font-size:1.06rem;font-weight:600;letter-spacing:.005rem}
+.menu-card h3{margin:.9rem 0 .5rem;font-size:.78rem;font-weight:500;color:var(--muted);text-transform:capitalize}
+.menu-grid{display:flex;flex-wrap:wrap;gap:9.67px}
+.menu-grid a{display:flex;flex:1 1 114px;flex-direction:column;align-items:center;justify-content:center;gap:9px;height:82px;border-radius:13px;background:var(--field);color:var(--text);font-size:.83rem;letter-spacing:.5px;text-decoration:none;text-transform:capitalize}
+.menu-grid a .icon{width:22px;height:22px;stroke-width:1.8}
+.menu-grid a.active{background:var(--ink);color:#fff}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+@keyframes sheet-up{from{transform:translateY(100%)}to{transform:translateY(0)}}
 
 .aspects{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
 .aspects .ratio{display:flex;flex-direction:column;align-items:center;gap:.3rem;padding:.45rem .6rem;background:var(--field);border:none;border-radius:12px;font-size:.72rem;color:var(--muted);cursor:pointer}

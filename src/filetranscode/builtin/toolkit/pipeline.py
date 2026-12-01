@@ -147,6 +147,8 @@ class Pipeline:
     config_cls: type[BaseModel]
     context_cls: type[BaseModel]
     media: str = "file"
+    # the web ui's symbol for the pipeline (a symbol id in web/static/icons.svg), on the phone bar's button for it
+    icon: str = "operation"
 
     #####################################################
     #####################################################
@@ -199,7 +201,7 @@ class Pipeline:
             mixin = create_model(f"{cls.__name__}Params", __config__=ConfigDict(arbitrary_types_allowed=True), params=(annotation | None, None))
             cls.extend_context(mixin)
             default_registry.register(f"api.{cls.name}.graph", GraphEndpoint(cls.name, default_registry))
-            default_registry.register(f"web.{cls.name}.graph", DiagramPage(cls.name, default_registry))
+            default_registry.register(f"web.{cls.name}.graph", DiagramPage(cls, default_registry))
 
     #####################################################
     #####################################################

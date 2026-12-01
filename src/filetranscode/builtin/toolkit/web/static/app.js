@@ -47,6 +47,17 @@ document.addEventListener("click", event => {
   const toggle = event.target.closest && event.target.closest("[data-toggle]");
   if(toggle) setFolded(toggle.dataset.toggle, document.documentElement.dataset[toggle.dataset.toggle] !== "folded");
 });
+// phones: the menu button opens the sheet of every page; the dimmed page, Escape or a page closes it
+document.addEventListener("click", event => {
+  const sheet = document.querySelector(".menu-sheet");
+  if(!sheet || !event.target.closest) return;
+  if(event.target.closest("[data-menu]")) sheet.hidden = false;
+  else if(event.target.closest("[data-menu-close]") || event.target.closest(".menu-grid a")) sheet.hidden = true;
+});
+document.addEventListener("keydown", event => {
+  const sheet = document.querySelector(".menu-sheet");
+  if(event.key === "Escape" && sheet && !sheet.hidden) sheet.hidden = true;
+});
 document.addEventListener("DOMContentLoaded", () => {
   if(document.documentElement.dataset.pane === "folded") document.querySelectorAll(".pane-body").forEach(body => body.inert = true);
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add("ready")));
@@ -615,7 +626,7 @@ function formToCompare(form){
     if(multiout && type.includes("json")){
       const payload = await response.json();
       if(payload.parts){
-        showParts(kind, payload.parts);
+        showParts(kind, payload.parts, payload.details);
         if(applyLiveOf.get(form)) applyLiveOf.get(form)();
         return;
       }
@@ -669,7 +680,7 @@ function previewInputs(files, fallback){
   }));
 }
 
-function showParts(kind, urls){
+function showParts(kind, urls, details){
   const grid = document.getElementById("outputs-grid");
   document.getElementById("stage").hidden = false;
   document.getElementById("frame").hidden = true;
@@ -684,7 +695,9 @@ function showParts(kind, urls){
     if(media.tagName === "VIDEO") media.controls = true;
     const caption = document.createElement("figcaption");
     const label = document.createElement("span");
-    label.textContent = String(index + 1);
+    // what the result says about the part (a split chunk's duration), after its number
+    const detail = details && details[index] ? Object.entries(details[index]).map(([key, value]) => `${key} ${typeof value === "number" ? +value.toFixed(3) : value}`).join(" · ") : "";
+    label.textContent = detail ? `${index + 1} · ${detail}` : String(index + 1);
     const save = document.createElement("a");
     save.href = url;
     save.download = `part_${index + 1}`;

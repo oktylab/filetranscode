@@ -112,7 +112,7 @@ def create_app() -> FastAPI:
                 urls.append(f"/api/parts/{part_id}")
             while len(parts_store) > 64:
                 parts_store.popitem(last=False)
-            return JSONResponse({"parts": urls}, headers=ctx.headers)
+            return JSONResponse({"parts": urls, **({"details": ctx.result} if ctx.result is not None else {})}, headers=ctx.headers)
         if ctx.body is not None:
             return Response(ctx.body, media_type=ctx.content_type, headers=ctx.headers)
         return JSONResponse(ctx.result, headers=ctx.headers)

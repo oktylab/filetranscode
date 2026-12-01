@@ -31,5 +31,27 @@
 </nav>
 <main>{{ content|safe }}</main>
 </div>
+{# phones: a bar along the bottom, a button for each pipeline (its first page) and the menu of every page #}
+<nav class="mobile-bar" aria-label="pages">
+  {% for group in groups %}
+  <a href="/{{ group.name }}/{{ group.pages[0].name }}" title="{{ group.name }}" aria-label="{{ group.name }}"{% if group.name == active_group %} class="active"{% endif %}><svg class="icon"><use href="/static/icons.svg?v={{ version }}#{{ group.icon }}"/></svg></a>
+  {% endfor %}
+  <button type="button" data-menu aria-label="menu"><svg class="icon"><use href="/static/icons.svg?v={{ version }}#menu"/></svg></button>
+</nav>
+<div class="menu-sheet" hidden>
+  <div class="menu-backdrop" data-menu-close></div>
+  <div class="menu-card" role="dialog" aria-label="menu">
+    <div class="grabber"></div>
+    <h2>Menu</h2>
+    {% for group in groups %}
+    <h3>{{ group.name }}</h3>
+    <div class="menu-grid">
+    {% for page in group.pages %}
+    <a href="/{{ group.name }}/{{ page.name }}"{% if group.name == active_group and page.name == active_page %} class="active"{% endif %}><svg class="icon"><use href="/static/icons.svg?v={{ version }}#{{ page.icon }}"/></svg>{{ page.name }}</a>
+    {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
 </body>
 </html>

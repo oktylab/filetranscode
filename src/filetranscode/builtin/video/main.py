@@ -44,6 +44,7 @@ def codec_route(name: str):
 class VideoPipeline(Pipeline):
     name = "video"
     media = "video"
+    icon = "video"
     config_cls = VideoConfig
     context_cls = VideoContext
 

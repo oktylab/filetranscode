@@ -79,10 +79,11 @@ class ExportPage(Node):
 class DiagramPage(Node):
     icon = "graph"
 
-    def __init__(self, group: str, registry: Registry) -> None:
-        self.group = group
+    def __init__(self, pipeline_cls: type, registry: Registry) -> None:
+        self.pipeline_cls = pipeline_cls
+        self.group = pipeline_cls.name
         self.registry = registry
-        self.help = f"{group} pipeline graph"
+        self.help = f"{self.group} pipeline graph"
 
     async def __call__(self, ctx: WebContext) -> WebContext:
         ops = [name.rsplit(".", 1)[1] for name in self.registry.names(f"cli.{self.group}.")]
@@ -108,5 +109,7 @@ def layout(registry: Registry, group: str, page: str, content: str) -> str:
         _, entry_group, entry_page = name.split(".", 2)
         # a page registered without a symbol (a plugin's, say) gets the generic one
         groups.setdefault(entry_group, []).append({"name": entry_page, "icon": getattr(registry.get(name), "icon", None) or "operation"})
-    sidebar = [{"name": entry_group, "pages": groups[entry_group]} for entry_group in sorted(groups)]
+    # each pipeline's symbol, from any of its pages (every page holds its pipeline)
+    icons = {name.split(".")[1]: getattr(registry.get(name).pipeline_cls, "icon", "operation") for name in registry.names("web.")}
+    sidebar = [{"name": entry_group, "icon": icons[entry_group], "pages": groups[entry_group]} for entry_group in sorted(groups)]
     return render("layout.html", groups=sidebar, active_group=group, active_page=page, content=content, version=asset_version())
