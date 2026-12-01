@@ -138,3 +138,36 @@ def transform(color: ColorPlan):
         return (pixels * 255.0).round().astype(np.uint8)
 
     return apply
+
+
+###########################################################################################################
+###########################################################################################################
+# Skia's raster blur engine blurs at most this sigma; a larger one it blurs on a copy downscaled by MAX_SIGMA / sigma and draws
+# back up (SkBlurEngine.cpp, SkImageFilterTypes.cpp FilterResult::Builder::blur)
+MAX_SIGMA = 135.0
+
+
+def css_blur_window(sigma: float) -> int:
+    """The box size of CSS blur(sigma) as Chromium computes it (Skia SkBlurEngine.h, in float32): floor(sigma*3*sqrt(2*pi)/4
+    + 0.5), at least 1 (no blur)."""
+    f = np.float32
+    return max(1, int(math.floor(f(f(f(sigma) * f(3)) * np.sqrt(f(2) * f(np.pi))) / f(4) + f(0.5))))
+
+
+def css_blur_boxes(d: int) -> tuple[list[tuple[int, int]], int]:
+    """The three boxes (first and last tap offsets) and their product's divisor: three centred boxes of d for an odd d, for an
+    even d two boxes of d shifted half a pixel either way and one of d + 1 (Filter Effects 1, feGaussianBlur; Skia)."""
+    if d % 2:
+        r = (d - 1) // 2
+        return [(-r, r)] * 3, d ** 3
+    h = d // 2
+    return [(-h, h - 1), (-(h - 1), h), (-h, h)], d * d * (d + 1)
+
+
+def css_blur_kernel(d: int) -> tuple[list[int], int]:
+    # the three boxes as one kernel of integer taps, and its divisor
+    boxes, divisor = css_blur_boxes(d)
+    kernel = np.array([1], np.int64)
+    for low, high in boxes:
+        kernel = np.convolve(kernel, np.ones(high - low + 1, np.int64))
+    return [int(tap) for tap in kernel], divisor

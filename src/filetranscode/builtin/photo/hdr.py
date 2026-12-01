@@ -1,4 +1,5 @@
 import io
+import math
 import struct
 
 import imagecodecs
@@ -8,6 +9,7 @@ from PIL import Image
 from ...core.core import Node
 from ..toolkit.input_resolve import InputData
 from ..toolkit.output_resolve import OutputData
+from .css import filled
 
 GAIN_MAP = "gain_map"
 ORIENTATION_TAG = 0x0112
@@ -70,13 +72,28 @@ def _oriented(img: Image.Image, orientation: int) -> Image.Image:
     return img.transpose(TRANSPOSES[orientation]) if orientation in TRANSPOSES else img.copy()
 
 
-def _laid_out(img: Image.Image, plan, scale_x: float, scale_y: float) -> Image.Image:
-    """The plan's crop and size applied to an upright image covering the source at scale_x by scale_y of its pixels."""
+def _laid_out(img: Image.Image, plan, scale_x: float, scale_y: float, fill: int = 0) -> Image.Image:
+    """The plan's crop, size and place applied to an upright image covering the source at scale_x by scale_y of its pixels;
+    the empty space a place leaves takes fill in every channel."""
     if plan.crop:
         crop = plan.crop
         img = img.crop((round(crop.x * scale_x), round(crop.y * scale_y), round((crop.x + crop.width) * scale_x), round((crop.y + crop.height) * scale_y)))
-    size = (max(1, round(plan.width * scale_x)), max(1, round(plan.height * scale_y)))
-    return img if img.size == size else img.resize(size, Image.LANCZOS)
+    width, height = max(1, round(plan.width * scale_x)), max(1, round(plan.height * scale_y))
+    x, y, w, h = plan.place.rect(width, height) if plan.place else (0, 0, width, height)
+    if img.size != (w, h):
+        img = img.resize((w, h), Image.LANCZOS)
+    if not plan.place:
+        return img
+    bands = len(img.getbands())
+    return filled(img, plan.fill, (width, height), x, y, (fill,) * bands if bands > 1 else fill)
+
+
+def _neutral(settings: dict) -> int:
+    """The gain map value that leaves the base as it is (gain 1): it encodes t^gamma of the way from the smallest boost to
+    the largest on a log2 scale (measured on libultrahdr: 0, 85 and 28 for min/max/gamma 1/4/1, 0.5/4/1 and 0.5/4/2)."""
+    low, high = math.log2(settings["boostmin"]), math.log2(settings["boostmax"])
+    t = min(max(-low / (high - low), 0.0), 1.0) if high > low else 0.0
+    return round(255 * t ** settings["gainmap_gamma"])
 
 
 def _channels(pixels: np.ndarray) -> list[Image.Image]:
@@ -143,7 +160,7 @@ class HdrOutput(Node):
             icc = opened.info.get("icc_profile")
             settings["use_base_cg"] = settings["use_base_cg"] or not icc
             img = _oriented(opened, orientation)
-        img = _laid_out(img, plan, img.width / metadata.width, img.height / metadata.height)
+        img = _laid_out(img, plan, img.width / metadata.width, img.height / metadata.height, _neutral(settings))
         encoded = io.BytesIO()
         img.save(encoded, format="JPEG", quality=plan.quality.quality, icc_profile=icc)
         with Image.open(io.BytesIO(base)) as delivered:

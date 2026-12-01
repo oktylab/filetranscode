@@ -7,7 +7,7 @@ from ...core.core import Node
 from ...exceptions import UnsatisfiableError
 from ...registry import registry
 from .formats import AUDIO_CODECS, audio_codec_of, container_holds, format_of
-from .models import AUDIO_DEFAULT_BPS, AudioPlan, ColorPlan, CropPlan, ExportPlan, aspect_of, trimmed_duration
+from .models import AUDIO_DEFAULT_BPS, AudioPlan, ColorPlan, CropPlan, ExportPlan, FillPlan, PlacePlan, aspect_of, trimmed_duration
 from ..toolkit.introspect import param
 from ..toolkit.output_resolve import OutputData
 from .rate import traits_of
@@ -55,13 +55,19 @@ def _check_aspect(effective: float, subject: str, limits) -> None:
         raise UnsatisfiableError(f"{subject} is outside [{limits.min_aspect or 0:g}, {limits.max_aspect or math.inf:g}] (width:height)")
 
 
-def _crop_box(crop, width: int, height: int) -> CropPlan:
-    # every edge lands on an even pixel: 4:2:0 video keeps one color sample per 2x2 pixels, and its encoders refuse odd sizes
-    x, y = 2 * round(crop.x1 * width / 2), 2 * round(crop.y1 * height / 2)
-    right, bottom = min(2 * round(crop.x2 * width / 2), width // 2 * 2), min(2 * round(crop.y2 * height / 2), height // 2 * 2)
-    if right <= x or bottom <= y:
+def _crop_box(crop, width: int, height: int) -> tuple[CropPlan, int, int, PlacePlan | None]:
+    """The crop box in frame pixels: the part of the frame it keeps, its own size (the output's before its size is fitted)
+    and, when it reaches past the frame, where that part lands on it. Every edge lands on an even pixel: 4:2:0 video keeps
+    one color sample per 2x2 pixels, and its encoders refuse odd sizes."""
+    left, top, right, bottom = (2 * round(value / 2) for value in (crop.x1 * width, crop.y1 * height, crop.x2 * width, crop.y2 * height))
+    x, y, x2, y2 = max(left, 0), max(top, 0), min(right, width // 2 * 2), min(bottom, height // 2 * 2)
+    if x2 <= x or y2 <= y:
         raise UnsatisfiableError(f"crop ({crop.x1:g}, {crop.y1:g}) to ({crop.x2:g}, {crop.y2:g}) keeps no pixels of the {width}x{height} frame")
-    return CropPlan(x=x, y=y, width=right - x, height=bottom - y)
+    box_width, box_height = right - left, bottom - top
+    place = None if (left, top, right, bottom) == (x, y, x2, y2) else PlacePlan(
+        x=(x - left) / box_width, y=(y - top) / box_height, width=(x2 - x) / box_width, height=(y2 - y) / box_height,
+    )
+    return CropPlan(x=x, y=y, width=x2 - x, height=y2 - y), box_width, box_height, place
 
 
 class PlanCrop(Node):
@@ -70,11 +76,14 @@ class PlanCrop(Node):
         limits, edits = config.video_constraints, config.edits
         if edits.crop:
             # a crop rectangle wins over an aspect, which is then ignored
-            box = _crop_box(edits.crop, plan.width, plan.height)
-            _check_aspect(box.width / box.height, f"crop {box.width}x{box.height}", limits)
-            if (box.width, box.height) != (plan.width, plan.height):
-                plan.crop = box
-                plan.width, plan.height = box.width, box.height
+            window, width, height, place = _crop_box(edits.crop, plan.width, plan.height)
+            _check_aspect(width / height, f"crop {width}x{height}", limits)
+            if (width, height) != (plan.width, plan.height) or place:
+                if (window.width, window.height) != (plan.width, plan.height):
+                    plan.crop = window
+                if place:
+                    plan.place, plan.fill = place, FillPlan(**edits.fill.model_dump())
+                plan.width, plan.height = width, height
                 plan.reasons.video.append("crop")
             return ctx
         requested = edits.aspect

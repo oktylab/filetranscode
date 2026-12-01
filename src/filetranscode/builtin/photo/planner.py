@@ -8,7 +8,7 @@ from ...exceptions import UnsatisfiableError
 from ..toolkit.introspect import param
 from ..toolkit.output_resolve import OutputData
 from .formats import bytes_scale_exponent, density_of, format_of
-from .models import ColorPlan, CropPlan, ExportPlan, Filters, aspect_of
+from .models import ColorPlan, CropPlan, ExportPlan, FillPlan, Filters, PlacePlan, aspect_of
 
 SIZE_MARGIN = 0.95
 MIN_DIMENSION = 16
@@ -29,7 +29,7 @@ class PlanFormat(Node):
             if candidates:
                 format = metadata.format if metadata.format in candidates else candidates[0]
         else:
-            keeps_alpha = metadata.alpha and config.edits.background is None
+            keeps_alpha = metadata.alpha and config.edits.background is None and not _filled(config, metadata)
             if keeps_alpha:
                 candidates = [name for name in limits.formats if format_of(name).alpha]
                 if candidates:
@@ -71,11 +71,23 @@ def _aspect_demand(limits) -> str:
     return " or ".join(parts)
 
 
-def _crop_box(crop, width: int, height: int) -> CropPlan:
-    x, y, right, bottom = round(crop.x1 * width), round(crop.y1 * height), round(crop.x2 * width), round(crop.y2 * height)
-    if right <= x or bottom <= y:
+def _crop_box(crop, width: int, height: int) -> tuple[CropPlan, int, int, PlacePlan | None]:
+    """The crop box in image pixels: the part of the image it keeps, its own size (the output's before its size is fitted)
+    and, when it reaches past the image, where that part lands on it."""
+    left, top, right, bottom = round(crop.x1 * width), round(crop.y1 * height), round(crop.x2 * width), round(crop.y2 * height)
+    x, y, x2, y2 = max(left, 0), max(top, 0), min(right, width), min(bottom, height)
+    if x2 <= x or y2 <= y:
         raise UnsatisfiableError(f"crop ({crop.x1:g}, {crop.y1:g}) to ({crop.x2:g}, {crop.y2:g}) keeps no pixels of the {width}x{height} image")
-    return CropPlan(x=x, y=y, width=right - x, height=bottom - y)
+    box_width, box_height = right - left, bottom - top
+    place = None if (left, top, right, bottom) == (x, y, x2, y2) else PlacePlan(
+        x=(x - left) / box_width, y=(y - top) / box_height, width=(x2 - x) / box_width, height=(y2 - y) / box_height,
+    )
+    return CropPlan(x=x, y=y, width=x2 - x, height=y2 - y), box_width, box_height, place
+
+
+def _filled(config, metadata) -> bool:
+    # a crop leaving empty space draws the picture over its fill, which leaves nothing transparent
+    return config.edits.crop is not None and _crop_box(config.edits.crop, metadata.width, metadata.height)[3] is not None
 
 
 class PlanCrop(Node):
@@ -84,12 +96,15 @@ class PlanCrop(Node):
         limits, edits = config.photo_constraints, config.edits
         if edits.crop:
             # a crop rectangle wins over an aspect, which is then ignored
-            box = _crop_box(edits.crop, plan.width, plan.height)
-            if not _aspect_allowed(box.width / box.height, limits):
-                raise UnsatisfiableError(f"crop {box.width}x{box.height} is not allowed; requires {_aspect_demand(limits)}")
-            if (box.width, box.height) != (plan.width, plan.height):
-                plan.crop = box
-                plan.width, plan.height = box.width, box.height
+            window, width, height, place = _crop_box(edits.crop, plan.width, plan.height)
+            if not _aspect_allowed(width / height, limits):
+                raise UnsatisfiableError(f"crop {width}x{height} is not allowed; requires {_aspect_demand(limits)}")
+            if (width, height) != (plan.width, plan.height) or place:
+                if (window.width, window.height) != (plan.width, plan.height):
+                    plan.crop = window
+                if place:
+                    plan.place, plan.fill = place, FillPlan(**edits.fill.model_dump())
+                plan.width, plan.height = width, height
                 plan.reasons.append("crop")
             return ctx
         requested = edits.aspect
@@ -122,7 +137,7 @@ class PlanGeometry(Node):
         except UnsatisfiableError:
             # A lossless format whose byte cap forces it below the minimum size gets one retry in an allowed
             # lossy format (alpha is flattened later by PlanAlpha) before the export is declared unsatisfiable.
-            keeps_alpha = metadata.alpha and config.edits.background is None
+            keeps_alpha = metadata.alpha and config.edits.background is None and not _filled(config, metadata)
             lossy = sorted((name for name in limits.formats if format_of(name).lossy), key=lambda name: not (keeps_alpha and format_of(name).alpha))
             if not lossy or format_of(plan.format).lossy or (metadata.animated and not plan.still):
                 raise
@@ -209,8 +224,9 @@ class PlanHdr(Node):
         plan, config, metadata = ctx.plan, param(ctx, "config"), ctx.metadata.before[0]
         if metadata.hdr is None:
             return ctx
-        # a png's HDR is the source's own pq or hlg pixels, which take no color filter and no sRGB conversion, so those deliver SDR
-        own_pixels = plan.format == "png" and (plan.srgb or config.filters != Filters())
+        # a png's HDR is the source's own pq or hlg pixels, which take no color filter, no sRGB conversion and no fill, so those
+        # deliver SDR
+        own_pixels = plan.format == "png" and (plan.srgb or config.filters != Filters() or plan.place is not None)
         plan.hdr = config.photo_constraints.hdr and metadata.hdr in format_of(plan.format).hdr and not own_pixels
         if plan.hdr:
             return ctx

@@ -3,6 +3,8 @@ from fractions import Fraction
 import av
 import av.error
 
+from .....exceptions import UnsatisfiableError
+
 from ...css import avfilter_stages
 from ...models import atempo_factors, resamples
 
@@ -17,6 +19,8 @@ ROTATE_STEPS: dict[int, list[tuple[str, str]]] = {
 
 
 def video_steps(plan, metadata) -> list[tuple[str, str]]:
+    if plan.place:
+        raise UnsatisfiableError("a crop reaching past the frame needs the ffmpeg engine")
     steps = list(ROTATE_STEPS.get(metadata.rotation, []))
     if metadata.sar != 1.0:
         steps += [("scale", f"{metadata.width}:{metadata.height}"), ("setsar", "1")]

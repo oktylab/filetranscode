@@ -96,11 +96,12 @@ class Filters(Model):
 ###########################################################################################################
 ###########################################################################################################
 class Crop(Model):
-    # the kept rectangle of the displayed frame: left and right edges as fractions of its width, top and bottom of its height
-    x1: float = Field(ge=0, le=1)
-    y1: float = Field(ge=0, le=1)
-    x2: float = Field(ge=0, le=1)
-    y2: float = Field(ge=0, le=1)
+    # the kept box of the displayed frame: left and right edges as fractions of its width, top and bottom of its height. It
+    # may reach past any edge (below 0, above 1): what it holds past the frame is empty space, which the fill paints
+    x1: float = Field(allow_inf_nan=False)
+    y1: float = Field(allow_inf_nan=False)
+    x2: float = Field(allow_inf_nan=False)
+    y2: float = Field(allow_inf_nan=False)
 
     @model_validator(mode="after")
     def _ordered(self) -> "Crop":
@@ -111,11 +112,27 @@ class Crop(Model):
 
 ###########################################################################################################
 ###########################################################################################################
+class Fill(Model):
+    """What paints the empty space of a crop reaching past the frame: its color, or with blur the picture itself, scaled to
+    cover the output (times zoom), placed by x and y the way CSS object-position percentages place an image (0 its left or
+    top edge on the output's, 1 its right or bottom edge on the output's) and blurred like CSS blur(), whose standard
+    deviation blur gives as a fraction of the output's shorter side. Past its own edges the blurred picture is transparent
+    over the color, as a CSS blur is over what lies behind it."""
+    color: str = Field(default="#000000", pattern=r"^#[0-9a-fA-F]{6}$", json_schema_extra=ui(widget="color", tab="color"))
+    blur: float | None = Field(default=None, gt=0, allow_inf_nan=False, json_schema_extra=ui(widget="range", low=0.001, high=0.2, step=0.001, start=0.03, tab="blur"))
+    zoom: float = Field(default=1.0, ge=1, allow_inf_nan=False, json_schema_extra=ui(widget="range", low=1, high=4, step=0.05, tab="blur"))
+    x: float = Field(default=0.5, ge=0, le=1, json_schema_extra=ui(widget="range", low=0, high=1, step=0.01, tab="blur"))
+    y: float = Field(default=0.5, ge=0, le=1, json_schema_extra=ui(widget="range", low=0, high=1, step=0.01, tab="blur"))
+
+
+###########################################################################################################
+###########################################################################################################
 class Edits(Model):
     trim_start: float | None = Field(default=None, ge=0, json_schema_extra=ui(widget="range", low=0, high=7200, step=0.1))
     trim_end: float | None = Field(default=None, ge=0, json_schema_extra=ui(widget="range", low=0, high=7200, step=0.1))
     # a crop rectangle wins over aspect, which is then ignored
     crop: Crop | None = None
+    fill: Fill = Fill()
     aspect: str | None = Field(default=None, json_schema_extra=ui(widget="aspect", choices=["9:16", "16:9", "1:1", "4:5", "2:3"]))
     speed: float = Field(default=1.0, ge=0.1, le=5.0, json_schema_extra=ui(widget="range", low=0.1, high=5, step=0.1))
     volume: float = Field(default=1.0, ge=0.0, le=3.0, json_schema_extra=ui(widget="range", low=0, high=3, step=0.05))
@@ -139,6 +156,39 @@ class CropPlan(Model):
     y: int
     width: int
     height: int
+
+
+###########################################################################################################
+###########################################################################################################
+class PlacePlan(Model):
+    """Where the picture lands on an output a crop reaching past the frame gives empty space, as fractions of the output's
+    width and height (so the output's size can change after it is planned); rect gives it in pixels on a grid of step."""
+    x: float
+    y: float
+    width: float
+    height: float
+
+    def rect(self, width: int, height: int, step: int) -> tuple[int, int, int, int]:
+        def snap(value: float) -> int:
+            return step * round(value / step)
+        w, h = max(step, min(snap(self.width * width), width)), max(step, min(snap(self.height * height), height))
+        return min(snap(self.x * width), width - w), min(snap(self.y * height), height - h), w, h
+
+
+class FillPlan(Model):
+    color: str = "#000000"
+    blur: float | None = None
+    zoom: float = 1.0
+    x: float = 0.5
+    y: float = 0.5
+
+    def background(self, picture: tuple[int, int], output: tuple[int, int]) -> tuple[int, int, float, float, float]:
+        """The blurred picture on an output of that size: its size (the picture scaled to cover the output, times zoom), its
+        left and top edges on the output (CSS object-position: the free room times x and y) and the blur's standard
+        deviation, all in output pixels."""
+        scale = max(output[0] / picture[0], output[1] / picture[1]) * self.zoom
+        width, height = max(1, round(picture[0] * scale)), max(1, round(picture[1] * scale))
+        return width, height, (output[0] - width) * self.x, (output[1] - height) * self.y, (self.blur or 0.0) * min(output)
 
 
 ###########################################################################################################
@@ -229,7 +279,11 @@ class ExportPlan(BaseModel):
     audio: AudioPlan | None = None
     rate: RatePlan | None = None
     color: ColorPlan | None = None
+    # the part of the source frame the picture shows; with place, where the picture lands on the output and fill what
+    # paints the rest
     crop: CropPlan | None = None
+    place: PlacePlan | None = None
+    fill: FillPlan | None = None
     trim_start: float | None = None
     trim_end: float | None = None
     speed: float = 1.0

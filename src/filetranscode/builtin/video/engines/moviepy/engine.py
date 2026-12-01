@@ -85,6 +85,8 @@ class MoviePyEngine(Engine):
         plan, metadata = ctx.plan, ctx.metadata.before[0]
         if plan.frame_image:
             raise UnsatisfiableError("frame_image needs the ffmpeg engine")
+        if plan.place:
+            raise UnsatisfiableError("a crop reaching past the frame needs the ffmpeg engine")
         with VideoFileClip(ctx.input[0].path) as clip:
             out = clip
             if plan.trim_start is not None or plan.trim_end is not None:

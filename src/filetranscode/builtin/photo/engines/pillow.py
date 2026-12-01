@@ -8,7 +8,7 @@ from PIL import Image, ImageCms, ImageFile, ImageOps, ImageSequence
 from ....exceptions import EngineError, ProbeError
 from ...toolkit.engine import Engine, operation, probing
 from ...toolkit.output_resolve import OutputData
-from ..css import transform
+from ..css import filled, transform
 from ..formats import format_for_pillow, format_of
 from ..hdr import hdr_of
 from ..models import PhotoMetadata
@@ -146,10 +146,13 @@ class PillowEngine(Engine):
         img, icc_bytes = _normalized(img, icc_bytes, metadata.alpha, plan.srgb)
         if plan.crop:
             img = img.crop((plan.crop.x, plan.crop.y, plan.crop.x + plan.crop.width, plan.crop.y + plan.crop.height))
-        if (plan.width, plan.height) != img.size:
-            img = img.resize((plan.width, plan.height), Image.LANCZOS)
+        x, y, width, height = plan.place.rect(plan.width, plan.height) if plan.place else (0, 0, plan.width, plan.height)
+        if (width, height) != img.size:
+            img = img.resize((width, height), Image.LANCZOS)
         if plan.color and not plan.color.identity():
             img = _filtered(img, plan.color)
+        if plan.place:
+            img = _placed(img, plan, x, y)
         if plan.background:
             flat = Image.new("RGB", img.size, plan.background)
             flat.paste(img, mask=img.getchannel("A") if img.mode == "RGBA" else None)
@@ -187,6 +190,7 @@ class PillowEngine(Engine):
             convert = ImageCms.buildTransform(ImageCms.ImageCmsProfile(io.BytesIO(icc_bytes)), ImageCms.createProfile("sRGB"), "RGBA", "RGBA")
             icc_bytes = None
         apply_color = plan.color is not None and not plan.color.identity()
+        x, y, width, height = plan.place.rect(plan.width, plan.height) if plan.place else (0, 0, plan.width, plan.height)
         frames, durations = [], []
         try:
             for frame in ImageSequence.Iterator(img):
@@ -201,10 +205,12 @@ class PillowEngine(Engine):
                     rgba = ImageCms.applyTransform(rgba, convert)
                 if plan.crop:
                     rgba = rgba.crop((plan.crop.x, plan.crop.y, plan.crop.x + plan.crop.width, plan.crop.y + plan.crop.height))
-                if (plan.width, plan.height) != rgba.size:
-                    rgba = rgba.resize((plan.width, plan.height), Image.LANCZOS)
+                if (width, height) != rgba.size:
+                    rgba = rgba.resize((width, height), Image.LANCZOS)
                 if apply_color:
                     rgba = _filtered(rgba, plan.color)
+                if plan.place:
+                    rgba = _placed(rgba, plan, x, y)
                 if plan.background:
                     flat = Image.new("RGB", rgba.size, plan.background)
                     flat.paste(rgba, mask=rgba.getchannel("A"))
@@ -257,6 +263,12 @@ def _normalized(img: Image.Image, icc_bytes: bytes | None, alpha: bool, to_srgb:
         img = ImageCms.profileToProfile(img, ImageCms.ImageCmsProfile(io.BytesIO(icc_bytes)), ImageCms.createProfile("sRGB"), outputMode=target)
         return img, None
     return img, icc_bytes
+
+
+###########################################################################################################
+###########################################################################################################
+def _placed(img: Image.Image, plan, x: int, y: int) -> Image.Image:
+    return filled(img, plan.fill, (plan.width, plan.height), x, y, plan.fill.color)
 
 
 ###########################################################################################################

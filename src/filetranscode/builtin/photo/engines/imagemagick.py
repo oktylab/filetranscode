@@ -4,7 +4,7 @@ import subprocess
 
 from PIL import ImageCms
 
-from ....exceptions import EngineError, ProbeError
+from ....exceptions import EngineError, ProbeError, UnsatisfiableError
 from ...toolkit.engine import Engine, operation, probing
 from ...toolkit.output_resolve import OutputData
 from ..css import stages
@@ -127,7 +127,8 @@ class ImageMagickEngine(Engine):
             args += ["-profile", srgb_path]
         if plan.crop:
             args += ["-crop", f"{plan.crop.width}x{plan.crop.height}+{plan.crop.x}+{plan.crop.y}", "+repage"]
-        args += ["-resize", f"{plan.width}x{plan.height}!"]
+        x, y, width, height = plan.place.rect(plan.width, plan.height) if plan.place else (0, 0, plan.width, plan.height)
+        args += ["-resize", f"{width}x{height}!"]
         if plan.color and not plan.color.identity():
             args += ["-channel", "RGB"]
             for kind, value in stages(plan.color):
@@ -138,6 +139,13 @@ class ImageMagickEngine(Engine):
                     args += ["-color-matrix", " ".join(f"{cell:.10f}" for row in value for cell in row)]
                 args += ["-clamp"]
             args += ["+channel"]
+        if plan.place and plan.fill.blur:
+            # ImageMagick's blurs are not Chromium's three box blurs (css.css_blur), which pillow's engine draws exactly
+            raise UnsatisfiableError("a blurred fill needs the pillow engine")
+        if plan.place:
+            # the output in the fill color with the picture drawn over it, its top left corner at its place (-extent's negative
+            # offset); like CSS, the picture's transparent parts show the fill
+            args += ["-background", plan.fill.color, "-gravity", "NorthWest", "-extent", f"{plan.width}x{plan.height}-{x}-{y}", "+gravity"]
         if plan.background:
             args += ["-background", plan.background, "-alpha", "remove", "-alpha", "off"]
         elif not traits.alpha:

@@ -22,7 +22,8 @@ class FormatQuality(Node):
         traits = self.traits or format_of(plan.format)
         count = metadata.frames if metadata.animated and not plan.still else 1
         source_width = plan.crop.width if plan.crop else metadata.width
-        scale = min(plan.width / source_width, 1.0) if source_width else 1.0
+        shown = plan.place.rect(plan.width, plan.height)[2] if plan.place else plan.width
+        scale = min(shown / source_width, 1.0) if source_width else 1.0
         estimated = int(density_of(plan.format, metadata, scale=scale) * plan.width * plan.height * count)
         if traits.quality is None:
             plan.quality = QualityPlan(lossless=True, estimated_bytes=estimated)
