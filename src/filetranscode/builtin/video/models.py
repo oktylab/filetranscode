@@ -142,8 +142,9 @@ class Edits(Model):
     trim_start: float | None = Field(default=None, ge=0, json_schema_extra=ui(widget="range", low=0, high=7200, step=0.1))
     trim_end: float | None = Field(default=None, ge=0, json_schema_extra=ui(widget="range", low=0, high=7200, step=0.1))
     # a crop or an expand wins over aspect, which is then ignored
-    crop: Crop | None = None
-    expand: Expand | None = None
+    # drawn as boxes on the media (ui widget "box"): the expand's is measured around the crop's
+    crop: Crop | None = Field(default=None, json_schema_extra=ui(widget="box", icon="crop"))
+    expand: Expand | None = Field(default=None, json_schema_extra=ui(widget="box", icon="frame", around="crop"))
     fill: Fill = Fill()
     aspect: str | None = Field(default=None, json_schema_extra=ui(widget="aspect", choices=["9:16", "16:9", "1:1", "4:5", "2:3"]))
     speed: float = Field(default=1.0, ge=0.1, le=5.0, json_schema_extra=ui(widget="range", low=0.1, high=5, step=0.1))

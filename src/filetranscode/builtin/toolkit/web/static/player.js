@@ -334,6 +334,63 @@ function planMapping(plan, original){
   };
 }
 
+// The boxes the edits draw on the original: crop in fractions of the original, expand in fractions of the crop's picture
+// (the whole original without a crop), as the library takes them. The frame is the output's box in fractions of the original.
+const WHOLE = {x1: 0, y1: 0, x2: 1, y2: 1};
+const HANDLE = 9;
+const HANDLE_GRAB = 12;
+const EXPAND_ROOM = 0.15;
+
+function frameOf(boxes){
+  const crop = boxes.crop || WHOLE, e = boxes.expand;
+  if(!e) return crop;
+  const w = crop.x2 - crop.x1, h = crop.y2 - crop.y1;
+  return {x1: crop.x1 + e.x1 * w, y1: crop.y1 + e.y1 * h, x2: crop.x1 + e.x2 * w, y2: crop.y1 + e.y2 * h};
+}
+
+// the output's size in pixels as the library rounds it: the crop's edges on even pixels for video, the expand's empty space
+// a whole number of (even) pixels on each side
+function boxPixels(boxes, size, even){
+  const snap = even ? evenSnap : roundHalfEven;
+  let w = size.w, h = size.h;
+  if(boxes.crop){
+    const c = boxes.crop, limit = even ? (v => Math.floor(v / 2) * 2) : (v => v);
+    w = Math.min(snap(c.x2 * size.w), limit(size.w)) - snap(c.x1 * size.w);
+    h = Math.min(snap(c.y2 * size.h), limit(size.h)) - snap(c.y1 * size.h);
+  }
+  const picture = {w, h};
+  if(boxes.expand){
+    const e = boxes.expand;
+    w += snap(-e.x1 * picture.w) + snap((e.x2 - 1) * picture.w);
+    h += snap(-e.y1 * picture.h) + snap((e.y2 - 1) * picture.h);
+  }
+  return {picture, output: {w, h}};
+}
+
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+// a corner's drag that keeps the box its starting shape (in pixels), anchored at the opposite corner: inside within when
+// given (a crop), or still around around when given (an expand's frame)
+function keepShape(from, box, handle, size, within, around){
+  const shape = ((from.x2 - from.x1) * size.w) / ((from.y2 - from.y1) * size.h);
+  let w = (box.x2 - box.x1) * size.w, h = (box.y2 - box.y1) * size.h;
+  if(w / h > shape) w = h * shape; else h = w / shape;
+  const west = handle.includes("w"), north = handle.includes("n");
+  const anchorX = west ? box.x2 : box.x1, anchorY = north ? box.y2 : box.y1;
+  if(within){
+    const roomW = (west ? anchorX - within.x1 : within.x2 - anchorX) * size.w, roomH = (north ? anchorY - within.y1 : within.y2 - anchorY) * size.h;
+    if(w > roomW){ w = roomW; h = w / shape; }
+    if(h > roomH){ h = roomH; w = h * shape; }
+  }
+  if(around){
+    const needW = (west ? anchorX - around.x1 : around.x2 - anchorX) * size.w, needH = (north ? anchorY - around.y1 : around.y2 - anchorY) * size.h;
+    if(w < needW){ w = needW; h = w / shape; }
+    if(h < needH){ h = needH; w = h * shape; }
+  }
+  const fw = w / size.w, fh = h / size.h;
+  return {x1: west ? anchorX - fw : anchorX, x2: west ? anchorX : anchorX + fw, y1: north ? anchorY - fh : anchorY, y2: north ? anchorY : anchorY + fh};
+}
+
 const SYNC_NUDGE = 0.02;
 const SYNC_SNAP = 0.25;
 const DIVIDER_GRAB = 14;
@@ -352,6 +409,11 @@ class Comparator{
     this.aspect = null;
     this.mapping = null;
     this.filter = "";
+    this.boxes = {crop: null, expand: null};
+    this.tool = null;
+    this.fill = null;
+    this.onBoxes = null;
+    this._space = null;
     this.dragging = null;
     this.approx = false;
     this.clock = 0;
@@ -441,6 +503,11 @@ class Comparator{
   // a new aspect picked after a run is a preview again: the run's mapping no longer holds
   setAspect(ratio){ this.aspect = ratio; this.mapping = null; this.render(); }
   setMapping(mapping){ this.mapping = mapping; this.render(); }
+  // boxes changed or a tool picked after a run are a preview again, like an aspect
+  setBoxes(boxes){ this.boxes = {crop: boxes.crop || null, expand: boxes.expand || null}; this.mapping = null; this.render(); }
+  setTool(tool){ this.tool = tool; if(tool) this.mapping = null; this._space = null; this.render(); }
+  setFill(fill){ this.fill = fill; this.render(); }
+  get editing(){ return Boolean(!this.mapping && this.original && this.original.size.w && (this.boxes.crop || this.boxes.expand || this.tool)); }
 
   // in result pixels: the result, the picture on it, and the original laid out so each of its pixels lands on the one it became
   _mapped_rects(resultSize){
@@ -565,12 +632,20 @@ class Comparator{
     if(this.view === "side" && this.original && this.result){
       const gap = 8;
       const half = {w: (w - gap) / 2, h};
+      const edit = this.editing ? this._editRects({x: 0, y: 0, ...half}, originalSize) : null;
       return {
         mode: "side",
-        original: originalSize ? fitRect(originalSize, {x: 0, y: 0, ...half}) : null,
+        original: edit ? edit.original : originalSize ? fitRect(originalSize, {x: 0, y: 0, ...half}) : null,
         result: resultSize ? fitRect(resultSize, {x: half.w + gap, y: 0, ...half}) : null,
         crop: null,
+        edit,
+        area: {x: 0, y: 0, ...half},
       };
+    }
+    if(this.editing){
+      // the boxes on the original, the result (a run's, until the next) over the frame they give
+      const edit = this._editRects({x: 0, y: 0, w, h}, originalSize);
+      return {mode: "split", original: edit.original, result: resultSize ? edit.frame : null, crop: null, edit, area: {x: 0, y: 0, w, h}};
     }
     if(this.mapping && originalSize && resultSize){
       // one space holding the result and the original where the plan put it, fitted to the stage
@@ -592,6 +667,24 @@ class Comparator{
       result: resultSize ? (crop || (originalSize ? base : null) || fitRect(resultSize, {x: 0, y: 0, w, h})) : null,
       crop,
     };
+  }
+
+  // the space the boxes are edited in, in fractions of the original: the original and the frame, with room around them to
+  // drag the expand out while it is the tool; frozen while a box is dragged, so nothing moves under the pointer
+  _spaceOf(size){
+    const frame = frameOf(this.boxes);
+    const room = this.tool === "expand" ? EXPAND_ROOM * Math.max(size.w, size.h) : 0;
+    return {x1: Math.min(0, frame.x1) - room / size.w, y1: Math.min(0, frame.y1) - room / size.h,
+            x2: Math.max(1, frame.x2) + room / size.w, y2: Math.max(1, frame.y2) + room / size.h};
+  }
+
+  _editRects(area, size){
+    const space = this._space || this._spaceOf(size);
+    const fit = fitRect({w: (space.x2 - space.x1) * size.w, h: (space.y2 - space.y1) * size.h}, area);
+    const unit = {w: fit.w / (space.x2 - space.x1), h: fit.h / (space.y2 - space.y1)};
+    const original = {x: fit.x - space.x1 * unit.w, y: fit.y - space.y1 * unit.h, w: unit.w, h: unit.h};
+    const rect = box => ({x: original.x + box.x1 * original.w, y: original.y + box.y1 * original.h, w: (box.x2 - box.x1) * original.w, h: (box.y2 - box.y1) * original.h});
+    return {original, crop: rect(this.boxes.crop || WHOLE), frame: rect(frameOf(this.boxes))};
   }
 
   _checkerboard(context){
@@ -625,13 +718,20 @@ class Comparator{
     context.scale(zoom.scale, zoom.scale);
     const dividerX = (w * this.divider - zoom.x) / zoom.scale;
     if(plan.mode === "side"){
-      this._drawOriginal(context, plan.original);
-      if(plan.original) this._drawCropWindow(context, plan.original, {x: 0, y: 0, w, h});
+      if(plan.edit) this._drawEdit(context, plan.edit, plan.area);
+      else {
+        this._drawOriginal(context, plan.original);
+        if(plan.original) this._drawCropWindow(context, plan.original, {x: 0, y: 0, w, h});
+      }
       if(this.result && plan.result) this.result.draw(context, plan.result);
+      if(plan.edit) this._drawBoxes(context, plan.edit);
     } else {
       const showDivider = Boolean(this.original && this.result && plan.original && plan.result);
-      this._drawOriginal(context, plan.original);
-      if(plan.original) this._drawCropWindow(context, plan.original, {x: 0, y: 0, w, h});
+      if(plan.edit) this._drawEdit(context, plan.edit, plan.area);
+      else {
+        this._drawOriginal(context, plan.original);
+        if(plan.original) this._drawCropWindow(context, plan.original, {x: 0, y: 0, w, h});
+      }
       if(this.result && plan.result){
         context.save();
         if(showDivider){
@@ -642,6 +742,8 @@ class Comparator{
         this.result.draw(context, plan.result);
         context.restore();
       }
+      if(plan.edit) this._drawBoxes(context, plan.edit);
+      else if(this.mapping && this.mapping.place && plan.result) this._drawFrame(context, plan.result);
     }
     context.restore();
     if(plan.mode === "split" && this.original && this.result){
@@ -735,11 +837,216 @@ class Comparator{
     context.rect(canvasBox.x - 1e6, canvasBox.y - 1e6, canvasBox.w + 2e6, canvasBox.h + 2e6);
     context.rect(rect.x, rect.y, rect.w, rect.h);
     context.fill("evenodd");
+    // solid like the crop the box tool draws; dashed lines are the output's frame
     context.strokeStyle = "rgba(255,255,255,0.85)";
-    context.setLineDash([6, 4]);
     context.lineWidth = 1.5 / this.zoom.scale;
     context.strokeRect(rect.x, rect.y, rect.w, rect.h);
     context.restore();
+  }
+
+  // the output as the boxes make it, inside its frame: the fill, then the picture (the original within the crop); past the
+  // frame the original stays as context, dimmed
+  _drawEdit(context, edit, area){
+    const {original, crop, frame} = edit;
+    this._drawOriginal(context, original);
+    context.save();
+    context.beginPath();
+    context.rect(area.x, area.y, area.w, area.h);
+    context.clip();
+    context.fillStyle = "rgba(0,0,0,0.5)";
+    context.beginPath();
+    context.rect(area.x - 1e6, area.y - 1e6, area.w + 2e6, area.h + 2e6);
+    context.rect(frame.x, frame.y, frame.w, frame.h);
+    context.fill("evenodd");
+    context.restore();
+    if(!this.boxes.expand) return;
+    context.save();
+    context.beginPath();
+    context.rect(frame.x, frame.y, frame.w, frame.h);
+    context.clip();
+    this._drawFill(context, frame, crop, original);
+    context.beginPath();
+    context.rect(crop.x, crop.y, crop.w, crop.h);
+    context.clip();
+    this._drawOriginal(context, original);
+    context.restore();
+  }
+
+  // the fill as the library paints it (FillPlan.background): its color, and with blur the picture alone scaled to cover the
+  // frame (times zoom), placed by x and y, blurred by the canvas's CSS blur(), the one the library's blur matches. The canvas
+  // blurs in its own pixels whatever the transform, so the deviation is given in them
+  _drawFill(context, frame, crop, original){
+    const fill = this.fill || {color: "#000000"};
+    context.fillStyle = fill.color || "#000000";
+    context.fillRect(frame.x, frame.y, frame.w, frame.h);
+    if(!fill.blur) return;
+    const scale = Math.max(frame.w / crop.w, frame.h / crop.h) * (fill.zoom || 1);
+    const bw = crop.w * scale, bh = crop.h * scale;
+    const bx = frame.x + (frame.w - bw) * (fill.x ?? 0.5), by = frame.y + (frame.h - bh) * (fill.y ?? 0.5);
+    const device = (window.devicePixelRatio || 1) * this.zoom.scale;
+    // the picture drawn alone, transparent past its edges as the blurred element is; a preview needs no more than 2048 pixels
+    const sharp = Math.min(device, 2048 / Math.max(bw, bh));
+    const sheet = this._fillCanvas || (this._fillCanvas = document.createElement("canvas"));
+    sheet.width = Math.max(1, Math.round(bw * sharp));
+    sheet.height = Math.max(1, Math.round(bh * sharp));
+    const brush = sheet.getContext("2d");
+    brush.setTransform(sharp, 0, 0, sharp, 0, 0);
+    brush.clearRect(0, 0, bw, bh);
+    brush.filter = this.filter || "none";
+    const k = bw / crop.w;
+    this.original.draw(brush, {x: -(crop.x - original.x) * k, y: -(crop.y - original.y) * k, w: original.w * k, h: original.h * k});
+    context.save();
+    context.filter = `blur(${fill.blur * Math.min(frame.w, frame.h) * device}px)`;
+    context.drawImage(sheet, bx, by, bw, bh);
+    context.restore();
+  }
+
+  // the crop solid, the output's frame dashed, the tool's box with its handles and its size in pixels under it
+  _drawBoxes(context, edit){
+    const line = 1.5 / this.zoom.scale;
+    const stroke = (rect, dashed) => {
+      context.setLineDash(dashed ? [6 / this.zoom.scale, 4 / this.zoom.scale] : []);
+      context.strokeStyle = "rgba(0,0,0,0.55)";
+      context.lineWidth = line * 2.4;
+      context.strokeRect(rect.x, rect.y, rect.w, rect.h);
+      context.strokeStyle = "#fff";
+      context.lineWidth = line;
+      context.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    };
+    context.save();
+    if(this.boxes.crop || this.tool === "crop") stroke(edit.crop, false);
+    if(this.boxes.expand || this.tool === "expand") stroke(edit.frame, true);
+    const active = this.tool === "crop" ? edit.crop : this.tool === "expand" ? edit.frame : null;
+    if(active){
+      context.setLineDash([]);
+      if(this.dragging && this.dragging.box){
+        context.strokeStyle = "rgba(255,255,255,0.35)";
+        context.lineWidth = line / 1.5;
+        context.beginPath();
+        for(const third of [1 / 3, 2 / 3]){
+          context.moveTo(active.x + active.w * third, active.y); context.lineTo(active.x + active.w * third, active.y + active.h);
+          context.moveTo(active.x, active.y + active.h * third); context.lineTo(active.x + active.w, active.y + active.h * third);
+        }
+        context.stroke();
+      }
+      const size = HANDLE / this.zoom.scale;
+      context.fillStyle = "#fff";
+      context.strokeStyle = "rgba(0,0,0,0.6)";
+      context.lineWidth = 1 / this.zoom.scale;
+      for(const [fx, fy] of [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]]){
+        const x = active.x + active.w * fx - size / 2, y = active.y + active.h * fy - size / 2;
+        context.fillRect(x, y, size, size);
+        context.strokeRect(x, y, size, size);
+      }
+      const pixels = boxPixels(this.boxes, this.original.size, this.original.kind === "video");
+      const shown = this.tool === "crop" ? pixels.picture : pixels.output;
+      const text = `${shown.w} × ${shown.h}`;
+      context.font = `${11 / this.zoom.scale}px system-ui, sans-serif`;
+      context.textBaseline = "top";
+      const width = context.measureText(text).width, pad = 5 / this.zoom.scale;
+      const x = active.x + active.w / 2 - width / 2 - pad, y = active.y + active.h + 6 / this.zoom.scale;
+      context.fillStyle = "rgba(0,0,0,0.65)";
+      context.fillRect(x, y, width + 2 * pad, 18 / this.zoom.scale);
+      context.fillStyle = "#fff";
+      context.fillText(text, x + pad, y + 4 / this.zoom.scale);
+    }
+    context.restore();
+  }
+
+  // after a run whose output has empty space: its frame, dashed, over both sides
+  _drawFrame(context, rect){
+    context.save();
+    context.setLineDash([6 / this.zoom.scale, 4 / this.zoom.scale]);
+    context.strokeStyle = "rgba(255,255,255,0.9)";
+    context.lineWidth = 1.5 / this.zoom.scale;
+    context.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    context.restore();
+  }
+
+  // what a press at point grabs on the tool's box: a corner or an edge (n, s, e, w and their pairs), its inside ("move"),
+  // or for the crop the original around it ("new", a box drawn from there)
+  _grab(point){
+    const plan = this.layout();
+    if(!this.tool || !plan.edit) return null;
+    const edit = plan.edit;
+    const world = {x: (point.x - this.zoom.x) / this.zoom.scale, y: (point.y - this.zoom.y) / this.zoom.scale};
+    const rect = this.tool === "crop" ? edit.crop : edit.frame;
+    const reach = HANDLE_GRAB / this.zoom.scale;
+    const near = (a, b) => Math.abs(a - b) <= reach;
+    const inX = world.x >= rect.x - reach && world.x <= rect.x + rect.w + reach;
+    const inY = world.y >= rect.y - reach && world.y <= rect.y + rect.h + reach;
+    let handle = (inX && near(world.y, rect.y) ? "n" : inX && near(world.y, rect.y + rect.h) ? "s" : "")
+               + (inY && near(world.x, rect.x) ? "w" : inY && near(world.x, rect.x + rect.w) ? "e" : "");
+    const inside = (box, at) => at.x > box.x && at.x < box.x + box.w && at.y > box.y && at.y < box.y + box.h;
+    if(!handle && inside(rect, world)) handle = "move";
+    if(!handle && this.tool === "crop" && inside(edit.original, world)) handle = "new";
+    if(!handle) return null;
+    const start = {x: (world.x - edit.original.x) / edit.original.w, y: (world.y - edit.original.y) / edit.original.h};
+    return {box: this.tool, handle, start, original: edit.original, from: {...this.boxes}};
+  }
+
+  // the boxes as a drag of handle from start to f leaves them (fractions of the original): a crop stays inside the original
+  // and an expand's frame around the crop's picture; shift keeps a corner's box its shape
+  _dragged(drag, f, shift){
+    const size = this.original.size, dx = f.x - drag.start.x, dy = f.y - drag.start.y;
+    const handle = drag.handle;
+    const crop = drag.from.crop || WHOLE;
+    if(drag.box === "crop"){
+      let {x1, y1, x2, y2} = crop;
+      const minW = 2 / size.w, minH = 2 / size.h;
+      if(handle === "new"){
+        x1 = clamp(Math.min(drag.start.x, f.x), 0, 1); x2 = clamp(Math.max(drag.start.x, f.x), 0, 1);
+        y1 = clamp(Math.min(drag.start.y, f.y), 0, 1); y2 = clamp(Math.max(drag.start.y, f.y), 0, 1);
+        if(x2 - x1 < minW || y2 - y1 < minH) return drag.from;
+      } else if(handle === "move"){
+        const w = x2 - x1, h = y2 - y1;
+        x1 = clamp(x1 + dx, 0, 1 - w); y1 = clamp(y1 + dy, 0, 1 - h); x2 = x1 + w; y2 = y1 + h;
+      } else {
+        if(handle.includes("w")) x1 = clamp(x1 + dx, 0, x2 - minW);
+        if(handle.includes("e")) x2 = clamp(x2 + dx, x1 + minW, 1);
+        if(handle.includes("n")) y1 = clamp(y1 + dy, 0, y2 - minH);
+        if(handle.includes("s")) y2 = clamp(y2 + dy, y1 + minH, 1);
+        if(shift && handle.length === 2) ({x1, y1, x2, y2} = keepShape(crop, {x1, y1, x2, y2}, handle, size, WHOLE, null));
+      }
+      const whole = x1 <= 1e-6 && y1 <= 1e-6 && x2 >= 1 - 1e-6 && y2 >= 1 - 1e-6;
+      return {crop: whole ? null : {x1, y1, x2, y2}, expand: drag.from.expand};
+    }
+    const frame = frameOf(drag.from);
+    let {x1, y1, x2, y2} = frame;
+    if(handle === "move"){
+      const mx = clamp(dx, crop.x2 - frame.x2, crop.x1 - frame.x1), my = clamp(dy, crop.y2 - frame.y2, crop.y1 - frame.y1);
+      x1 += mx; x2 += mx; y1 += my; y2 += my;
+    } else {
+      if(handle.includes("w")) x1 = Math.min(frame.x1 + dx, crop.x1);
+      if(handle.includes("e")) x2 = Math.max(frame.x2 + dx, crop.x2);
+      if(handle.includes("n")) y1 = Math.min(frame.y1 + dy, crop.y1);
+      if(handle.includes("s")) y2 = Math.max(frame.y2 + dy, crop.y2);
+      if(shift && handle.length === 2) ({x1, y1, x2, y2} = keepShape(frame, {x1, y1, x2, y2}, handle, size, null, crop));
+    }
+    const w = crop.x2 - crop.x1, h = crop.y2 - crop.y1;
+    const expand = {x1: (x1 - crop.x1) / w, y1: (y1 - crop.y1) / h, x2: (x2 - crop.x1) / w, y2: (y2 - crop.y1) / h};
+    const none = expand.x1 > -1e-6 && expand.y1 > -1e-6 && expand.x2 < 1 + 1e-6 && expand.y2 < 1 + 1e-6;
+    return {crop: drag.from.crop, expand: none ? null : expand};
+  }
+
+  // the tool's box set to a shape (width:height): the largest crop of it centered in the original, or the smallest frame of
+  // it centered around the picture
+  shapeBox(tool, ratio){
+    const size = this.original && this.original.size;
+    if(!size || !size.w || !ratio) return;
+    const even = this.original.kind === "video";
+    if(tool === "crop"){
+      const region = cropRegion(size, ratio, even ? "even" : "pixel");
+      this.boxes = {crop: region ? {x1: region.x, y1: region.y, x2: region.x + region.w, y2: region.y + region.h} : null, expand: this.boxes.expand};
+    } else {
+      const picture = boxPixels({crop: this.boxes.crop}, size, even).picture;
+      const wide = picture.w / picture.h > ratio;
+      const grow = wide ? (picture.w / ratio / picture.h - 1) / 2 : (picture.h * ratio / picture.w - 1) / 2;
+      this.boxes = {crop: this.boxes.crop, expand: grow <= 1e-6 ? null : wide ? {x1: 0, y1: -grow, x2: 1, y2: 1 + grow} : {x1: -grow, y1: 0, x2: 1 + grow, y2: 1}};
+    }
+    this.mapping = null;
+    this.render();
+    if(this.onBoxes) this.onBoxes(this.boxes);
   }
 
   _drawDivider(context, x, h){
@@ -790,17 +1097,34 @@ class Comparator{
       this.zoomAt(point.x, point.y, event.deltaY < 0 ? 1.2 : 1 / 1.2);
     };
     canvas.ondblclick = () => {this.zoom = {scale: 1, x: 0, y: 0}; this.render();};
+    const cursors = {n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", ne: "nesw-resize", sw: "nesw-resize", nw: "nwse-resize", se: "nwse-resize", move: "move", new: "crosshair"};
     canvas.onpointerdown = event => {
       const point = this._local(event);
-      const onDivider = this.view === "split" && this.original && this.result && Math.abs(point.x - point.w * this.divider) <= DIVIDER_GRAB;
-      this.dragging = onDivider ? {divider: true} : {pan: true, x: event.clientX - this.zoom.x, y: event.clientY - this.zoom.y};
+      // the tool's box first: its handles, its inside, and for a crop the original around it
+      const grab = this._grab(point);
+      if(grab){
+        this._space = this._spaceOf(this.original.size);
+        this.dragging = grab;
+      } else {
+        const onDivider = this.view === "split" && this.original && this.result && Math.abs(point.x - point.w * this.divider) <= DIVIDER_GRAB;
+        this.dragging = onDivider ? {divider: true} : {pan: true, x: event.clientX - this.zoom.x, y: event.clientY - this.zoom.y};
+      }
       if(canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
     };
     canvas.onpointermove = event => {
       if(!this.dragging){
         const point = this._local(event);
+        const grab = this._grab(point);
         const onDivider = this.view === "split" && this.original && this.result && Math.abs(point.x - point.w * this.divider) <= DIVIDER_GRAB;
-        canvas.style.cursor = onDivider ? "ew-resize" : "grab";
+        canvas.style.cursor = grab ? cursors[grab.handle] : onDivider ? "ew-resize" : "grab";
+        return;
+      }
+      if(this.dragging.box){
+        const point = this._local(event), drag = this.dragging;
+        const world = {x: (point.x - this.zoom.x) / this.zoom.scale, y: (point.y - this.zoom.y) / this.zoom.scale};
+        this.boxes = this._dragged(drag, {x: (world.x - drag.original.x) / drag.original.w, y: (world.y - drag.original.y) / drag.original.h}, event.shiftKey);
+        this.render();
+        if(this.onBoxes) this.onBoxes(this.boxes, true);
         return;
       }
       if(this.dragging.divider){
@@ -812,7 +1136,15 @@ class Comparator{
       }
       this.render();
     };
-    canvas.onpointerup = () => this.dragging = null;
+    canvas.onpointerup = () => {
+      const edited = this.dragging && this.dragging.box;
+      this.dragging = null;
+      if(!edited) return;
+      // the drag is over: the space fits the boxes again
+      this._space = null;
+      this.render();
+      if(this.onBoxes) this.onBoxes(this.boxes, false);
+    };
   }
 
   destroy(){

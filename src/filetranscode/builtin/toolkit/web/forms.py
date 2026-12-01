@@ -94,6 +94,12 @@ def _rows(fields: dict[str, Any], registry: Registry, prefix: str = "") -> list[
                                low=hints.get("low", 0), high=hints.get("high", 100), step=hints.get("step", 1)))
             continue
         nested = model_of(field.annotation)
+        if nested and hints.get("widget") == "box":
+            # a box (edits.crop) is drawn on the media: its edges travel in hidden fields named by their path, and "around"
+            # names the box it is measured around
+            rows.append(_entry("box", f"{prefix}{name}", label=name.replace("_", " "), tool=name, icon=hints.get("icon", "crop"), edges=list(nested.model_fields),
+                               around=f"{prefix}{hints['around']}" if "around" in hints else ""))
+            continue
         if nested:
             # a model inside a section (edits.crop) gets its own fields, named by their path, under its own label
             fields_ = _rows(nested.model_fields, registry, prefix=f"{prefix}{name}_")

@@ -34,51 +34,19 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("reset", () => setTimeout(() => painters.forEach(paint => paint())));
 });
 
-// the sidebar folds to its icon rail and stays as it was left (restored in the page's head before the first paint); it
-// only animates once the page has drawn
+// the sidebar folds to its icon rail and the side pane to its edge; each stays as it was left (restored in the page's
+// head before the first paint), and they only animate once the page has drawn
 function setFolded(name, folded){
   const root = document.documentElement;
   if(folded) root.dataset[name] = "folded";
   else delete root.dataset[name];
+  if(name === "pane") document.querySelectorAll(".pane-body").forEach(body => body.inert = folded);
   try{folded ? localStorage.setItem(`ft-${name}`, "folded") : localStorage.removeItem(`ft-${name}`);}catch(error){}
 }
 document.addEventListener("click", event => {
   const toggle = event.target.closest && event.target.closest("[data-toggle]");
   if(toggle) setFolded(toggle.dataset.toggle, document.documentElement.dataset[toggle.dataset.toggle] !== "folded");
 });
-
-// the side panes: on a wide screen each folds to its edge by its tab, any number open, each staying as it was left
-// (restored in form.html before the first paint); on a phone they are sheets, one open at a time, the others' edges
-// stacked above it in order (--rank)
-const phone = matchMedia("(max-width:767px)");
-function syncPanes(){
-  const controls = document.querySelector("form.controls");
-  if(!controls) return;
-  const panes = [...controls.querySelectorAll(":scope > .pane")];
-  const open = phone.matches ? panes.find(pane => pane.classList.contains("sheet-open")) : null;
-  controls.classList.toggle("raised", !!open);
-  let rank = 0;
-  for(const pane of panes){
-    if(open && pane !== open) pane.style.setProperty("--rank", rank++);
-    else pane.style.removeProperty("--rank");
-    pane.querySelector(".pane-body").inert = phone.matches ? pane !== open : pane.classList.contains("folded");
-  }
-}
-document.addEventListener("click", event => {
-  const tab = event.target.closest && event.target.closest(".pane-tab");
-  if(!tab) return;
-  const pane = tab.closest(".pane");
-  const panes = pane.parentElement.querySelectorAll(":scope > .pane");
-  if(phone.matches){
-    const opening = !pane.classList.contains("sheet-open");
-    panes.forEach(other => other.classList.toggle("sheet-open", opening && other === pane));
-  }else{
-    const folded = pane.classList.toggle("folded");
-    try{localStorage.setItem(`ft-pane-${pane.dataset.pane}`, folded ? "folded" : "open");}catch(error){}
-  }
-  syncPanes();
-});
-phone.addEventListener("change", syncPanes);
 // phones: the menu button opens the sheet of every page; the dimmed page, Escape or a page closes it
 document.addEventListener("click", event => {
   const sheet = document.querySelector(".menu-sheet");
@@ -91,7 +59,7 @@ document.addEventListener("keydown", event => {
   if(event.key === "Escape" && sheet && !sheet.hidden) sheet.hidden = true;
 });
 document.addEventListener("DOMContentLoaded", () => {
-  syncPanes();
+  if(document.documentElement.dataset.pane === "folded") document.querySelectorAll(".pane-body").forEach(body => body.inert = true);
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add("ready")));
 });
 
@@ -721,6 +689,8 @@ function formToCompare(form){
       return;
     }
     const origFile = upload && !upload.disabled ? upload.files[0] : null;
+    // a result is compared, not edited: a box tool still on goes off
+    if(activeTool) setTool(null);
     showStage(kind, url, origFile ? blobFor("stage-orig", origFile) : null, origFile ? kindOf(origFile, kind) : kind);
     if(applyLiveOf.get(form)) applyLiveOf.get(form)();
   });
@@ -823,6 +793,7 @@ function stageComparator({originalKind = null, originalUrl = null, resultKind = 
   comparator = new Comparator(canvas, {original, result, offset: trimOffset(), speed: speedFactor()});
   window.comparator = comparator;
   comparator.setAspect(parseAspect(aspectValue()));
+  hookBoxes(comparator);
   if(lastMapping && result) comparator.setMapping(lastMapping);
   comparator.setFilter(liveFilterCss());
   comparator.resize();
@@ -912,6 +883,166 @@ function enableTransport(){
   };
   transportFrame = requestAnimationFrame(tick);
 }
+
+// The boxes the edits draw on the media (ui widget "box": crop, and expand around it). Their edges live in hidden fields;
+// a box's row says what it holds, picks its tool on the canvas and clears it; on the canvas the tool's box is dragged by its
+// handles, with a bar over the stage to switch tools, shape the box to a ratio and finish
+let activeTool = null;
+
+function boxField(tool){
+  return document.querySelector(`#op .box-field[data-tool="${CSS.escape(tool)}"]`);
+}
+
+function readBox(field){
+  if(!field) return null;
+  const inputs = [...field.querySelectorAll('input[type="hidden"]')];
+  if(inputs.some(input => input.value === "")) return null;
+  return Object.fromEntries(inputs.map(input => [input.name.slice(field.dataset.box.length + 1), Number(input.value)]));
+}
+
+function currentBoxes(){
+  return {crop: readBox(boxField("crop")), expand: readBox(boxField("expand"))};
+}
+
+// a box's row: the size it gives in pixels once the media is known (the picture for a crop, the output for an expand), its
+// edges in percent before
+function boxText(field, box){
+  if(!box) return "none";
+  const source = comparator && comparator.original && comparator.original.size.w ? comparator.original : null;
+  if(source){
+    const pixels = boxPixels(currentBoxes(), source.size, source.kind === "video");
+    const shown = field.dataset.around ? pixels.output : pixels.picture;
+    return `${shown.w} × ${shown.h}`;
+  }
+  const percent = value => `${+(value * 100).toFixed(1)}%`;
+  if(field.dataset.around){
+    return [["left", -box.x1], ["top", -box.y1], ["right", box.x2 - 1], ["bottom", box.y2 - 1]]
+      .filter(([, grow]) => grow > 5e-4).map(([side, grow]) => `${side} +${percent(grow)}`).join(" · ");
+  }
+  return `${percent(box.x1)}–${percent(box.x2)} × ${percent(box.y1)}–${percent(box.y2)}`;
+}
+
+function writeBox(field, box){
+  if(!field) return;
+  field.querySelectorAll('input[type="hidden"]').forEach(input => {
+    const edge = input.name.slice(field.dataset.box.length + 1);
+    input.value = box ? String(+box[edge].toFixed(4)) : "";
+  });
+}
+
+function showBoxes(){
+  document.querySelectorAll("#op .box-field").forEach(field => {
+    const box = readBox(field);
+    field.querySelector(".box-value span").textContent = boxText(field, box);
+    field.querySelector(".box-clear").hidden = !box;
+    field.querySelector(".box-value").classList.toggle("on", field.dataset.tool === activeTool);
+  });
+  const bar = document.getElementById("boxbar");
+  if(bar){
+    bar.hidden = !(activeTool && comparator && comparator.original);
+    bar.querySelectorAll("[data-boxtool]").forEach(button => button.classList.toggle("on", button.dataset.boxtool === activeTool));
+  }
+}
+
+// the fill the expand's space takes, as the fields set it: the blur tab's settings only while it is the tab shown
+function currentFill(){
+  const value = name => {
+    const input = document.querySelector(`#op [name="edits_fill_${name}"]`);
+    return input && !input.disabled && input.value !== "" ? input.value : null;
+  };
+  return {color: value("color") || "#000000", blur: value("blur") === null ? null : Number(value("blur")),
+          zoom: Number(value("zoom") || 1), x: Number(value("x") ?? 0.5), y: Number(value("y") ?? 0.5)};
+}
+
+function setTool(tool){
+  activeTool = tool;
+  if(comparator) comparator.setTool(tool);
+  showBoxes();
+}
+
+function hookBoxes(current){
+  if(!document.querySelector("#op .box-field")) return;
+  current.setBoxes(currentBoxes());
+  current.setFill(currentFill());
+  current.setTool(activeTool);
+  current.onBoxes = boxes => {
+    writeBox(boxField("crop"), boxes.crop);
+    writeBox(boxField("expand"), boxes.expand);
+    showBoxes();
+  };
+  current.ready.then(showBoxes);
+  buildBoxbar();
+  showBoxes();
+}
+
+// the bar over the stage while a tool is on: the tools, the shapes the aspect field offers, and done
+function buildBoxbar(){
+  const frame = document.getElementById("frame");
+  if(!frame || document.getElementById("boxbar")) return;
+  const bar = document.createElement("div");
+  bar.id = "boxbar";
+  bar.className = "boxbar";
+  bar.hidden = true;
+  bar.title = "drag the handles or the box; shift keeps a corner's shape";
+  const tools = document.createElement("span");
+  tools.className = "seg";
+  document.querySelectorAll("#op .box-field").forEach(field => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.boxtool = field.dataset.tool;
+    button.append(field.querySelector(".box-value .icon").cloneNode(true), field.querySelector(":scope > label").textContent);
+    tools.append(button);
+  });
+  const shapes = document.createElement("span");
+  shapes.className = "shapes";
+  document.querySelectorAll("#op .aspects .ratio[data-value]").forEach(ratio => {
+    if(!ratio.dataset.value) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.shape = ratio.dataset.value;
+    button.textContent = ratio.dataset.value;
+    shapes.append(button);
+  });
+  const done = document.createElement("button");
+  done.type = "button";
+  done.className = "done";
+  done.dataset.boxdone = "";
+  done.append(icon("check"), "done");
+  bar.append(tools, shapes, done);
+  frame.append(bar);
+}
+
+document.addEventListener("click", event => {
+  if(!event.target.closest) return;
+  const value = event.target.closest(".box-value");
+  if(value){ setTool(activeTool === value.dataset.tool ? null : value.dataset.tool); return; }
+  const clear = event.target.closest(".box-clear");
+  if(clear){
+    const field = clear.closest(".box-field");
+    writeBox(field, null);
+    if(comparator) comparator.setBoxes(currentBoxes());
+    showBoxes();
+    return;
+  }
+  const tool = event.target.closest("[data-boxtool]");
+  if(tool){ setTool(tool.dataset.boxtool); return; }
+  const shape = event.target.closest("[data-shape]");
+  if(shape && comparator && activeTool){ comparator.shapeBox(activeTool, parseAspect(shape.dataset.shape)); return; }
+  if(event.target.closest("[data-boxdone]")) setTool(null);
+  // the fill's tabs disable the tab not shown: the preview follows once they have
+  if(event.target.closest("[data-tabs] .tabs button") && comparator) setTimeout(() => comparator.setFill(currentFill()));
+});
+document.addEventListener("input", event => {
+  const name = event.target.name || event.target.dataset.swatchFor || "";
+  if(comparator && name.startsWith("edits_fill_")) comparator.setFill(currentFill());
+});
+document.addEventListener("keydown", event => {
+  if(event.key === "Escape" && activeTool) setTool(null);
+});
+document.addEventListener("reset", () => setTimeout(() => {
+  if(comparator) comparator.setBoxes(currentBoxes());
+  showBoxes();
+}));
 
 // the canvas's pixels follow its size on screen, whatever changes it: the window, a side pane folding or opening, the sidebar
 document.addEventListener("DOMContentLoaded", () => {

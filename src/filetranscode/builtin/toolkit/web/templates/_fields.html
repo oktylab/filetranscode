@@ -40,6 +40,14 @@
 {% for option in f.options %}<button type="button" class="ratio" data-value="{{ option }}"><i style="aspect-ratio:{{ option.replace(':', '/') }}"></i>{{ option }}</button>{% endfor %}
 <input class="ratio-free" type="text" placeholder="W:H" spellcheck="false" size="6">
 </div></div>
+{% elif f.kind == "box" %}
+<div class="field span2 box-field" data-box="{{ f.name }}" data-tool="{{ f.tool }}"{% if f.around %} data-around="{{ f.around }}"{% endif %}><label>{{ f.label }}</label>
+<div class="box-row">
+<button type="button" class="box-value" data-tool="{{ f.tool }}" title="draw the {{ f.label }} on the media"><svg class="icon"><use href="/static/icons.svg#{{ f.icon }}"/></svg><span>none</span></button>
+<button type="button" class="box-clear" title="clear the {{ f.label }}" aria-label="clear the {{ f.label }}" hidden><svg class="icon"><use href="/static/icons.svg#close"/></svg></button>
+</div>
+{% for edge in f.edges %}<input type="hidden" name="{{ f.name }}_{{ edge }}">{% endfor %}
+</div>
 {% elif f.kind == "group" %}
 <div class="field span2 group"{% if f.tabs %} data-tabs{% endif %}><label>{{ f.label }}</label>
 {% if f.tabs %}<div class="tabs">{% for tab in f.tabs %}<button type="button" data-tab="{{ tab }}"{% if loop.first %} class="on"{% endif %}>{{ tab }}</button>{% endfor %}</div>{% endif %}
