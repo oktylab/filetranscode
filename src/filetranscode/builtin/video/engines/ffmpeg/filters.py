@@ -79,7 +79,9 @@ def _fill(plan, metadata, picture: tuple[int, int, int, int], graded: bool) -> l
         graph = f"split[fill_picture][fill_background];{background},{to_yuv}[fill_blurred]"
     else:
         term = ":".join(f"{channel}='trunc({value}*(256-val)/256)'" for channel, value in zip("rgb", color))
-        outline = f"[fill_outline]format=gbrp,lutrgb=r=255:g=255:b=255,{placed},{blur},{cut},lutrgb={term}[fill_term]"
+        # the outline converts with its own scale like the background: a bare format=gbrp after split makes ffmpeg convert
+        # the frames before split, so the picture went through RGB and back with the wrong matrix (10 of 255 off on average)
+        outline = f"[fill_outline]{to_rgb},lutrgb=r=255:g=255:b=255,{placed},{blur},{cut},lutrgb={term}[fill_term]"
         graph = (f"split=3[fill_picture][fill_background][fill_outline];{background}[fill_blur];{outline};"
                  f"[fill_blur][fill_term]blend=all_mode=addition,{to_yuv}[fill_blurred]")
     return [*steps, f"{graph};[fill_blurred][fill_picture]overlay={x}:{y}"]
