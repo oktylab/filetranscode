@@ -331,6 +331,7 @@ function planMapping(plan, original){
   return {
     window: crop ? {x: crop.x / original.width, y: crop.y / original.height, w: crop.width / original.width, h: crop.height / original.height} : {x: 0, y: 0, w: 1, h: 1},
     place: plan.place || null,
+    fill: plan.fill || null,
   };
 }
 
@@ -632,7 +633,9 @@ class Comparator{
     if(this.view === "side" && this.original && this.result){
       const gap = 8;
       const half = {w: (w - gap) / 2, h};
-      const edit = this.editing ? this._editRects({x: 0, y: 0, ...half}, originalSize) : null;
+      // after a run, the preview of the output from the original framed like the result beside it
+      const edit = this.editing ? this._editRects({x: 0, y: 0, ...half}, originalSize)
+                 : this.mapping && originalSize && resultSize ? this._mappedEdit(resultSize, fitRect(resultSize, {x: 0, y: 0, ...half})) : null;
       return {
         mode: "side",
         original: edit ? edit.original : originalSize ? fitRect(originalSize, {x: 0, y: 0, ...half}) : null,
@@ -655,7 +658,8 @@ class Comparator{
       const space = fitRect({w: right - left, h: bottom - top}, {x: 0, y: 0, w, h});
       const scale = space.w / (right - left);
       const place = rect => ({x: space.x + (rect.x - left) * scale, y: space.y + (rect.y - top) * scale, w: rect.w * scale, h: rect.h * scale});
-      return {mode: "split", original: place(rects.original), result: place(rects.result), crop: place(rects.picture)};
+      const edit = {original: place(rects.original), crop: place(rects.picture), frame: place(rects.result)};
+      return {mode: "split", original: edit.original, result: edit.frame, crop: edit.crop, edit, area: {x: 0, y: 0, w, h}};
     }
     const base = originalSize ? fitRect(originalSize, {x: 0, y: 0, w, h})
                : resultSize ? fitRect(resultSize, {x: 0, y: 0, w, h}) : null;
@@ -676,6 +680,20 @@ class Comparator{
     const room = this.tool === "expand" ? EXPAND_ROOM * Math.max(size.w, size.h) : 0;
     return {x1: Math.min(0, frame.x1) - room / size.w, y1: Math.min(0, frame.y1) - room / size.h,
             x2: Math.max(1, frame.x2) + room / size.w, y2: Math.max(1, frame.y2) + room / size.h};
+  }
+
+  // the run's layout fitted to frame (the result's rect): the original where the plan put it, the picture and the frame
+  _mappedEdit(resultSize, frame){
+    const rects = this._mapped_rects(resultSize);
+    const scale = frame.w / resultSize.w;
+    const place = rect => ({x: frame.x + rect.x * scale, y: frame.y + rect.y * scale, w: rect.w * scale, h: rect.h * scale});
+    return {original: place(rects.original), crop: place(rects.picture), frame};
+  }
+
+  // the fill the preview paints: the run's once there is one, else the fields' while there is an expand
+  _fillShown(){
+    if(this.mapping) return this.mapping.place ? this.mapping.fill || {color: "#000000"} : null;
+    return this.boxes.expand ? this.fill : null;
   }
 
   _editRects(area, size){
@@ -724,7 +742,7 @@ class Comparator{
         if(plan.original) this._drawCropWindow(context, plan.original, {x: 0, y: 0, w, h});
       }
       if(this.result && plan.result) this.result.draw(context, plan.result);
-      if(plan.edit) this._drawBoxes(context, plan.edit);
+      if(plan.edit) this._drawOutlines(context, plan.edit);
     } else {
       const showDivider = Boolean(this.original && this.result && plan.original && plan.result);
       // the original's side holds the original alone, as the result's side holds the result alone
@@ -750,8 +768,7 @@ class Comparator{
         this.result.draw(context, plan.result);
         context.restore();
       }
-      if(plan.edit) this._drawBoxes(context, plan.edit);
-      else if(this.mapping && this.mapping.place && plan.result) this._drawFrame(context, plan.result);
+      if(plan.edit) this._drawOutlines(context, plan.edit);
     }
     context.restore();
     if(plan.mode === "split" && this.original && this.result){
@@ -776,7 +793,9 @@ class Comparator{
       context.restore();
     };
     if(plan.mode === "side"){
-      if(plan.original) badge("original", plan.original.x + 6, plan.original.y + 6);
+      // on the preview's frame when the original side shows one, its corner being in view
+      const corner = plan.edit ? plan.edit.frame : plan.original;
+      if(corner) badge("original", Math.max(corner.x, plan.area ? plan.area.x : 0) + 6, Math.max(corner.y, 0) + 6);
       if(plan.result) badge("result", plan.result.x + 6, plan.result.y + 6);
     } else {
       badge("original", 6, h - 24);
@@ -856,35 +875,34 @@ class Comparator{
   // frame the original stays as context, dimmed
   _drawEdit(context, edit, area){
     const {original, crop, frame} = edit;
-    this._drawOriginal(context, original);
     context.save();
     context.beginPath();
     context.rect(area.x, area.y, area.w, area.h);
     context.clip();
+    this._drawOriginal(context, original);
     context.fillStyle = "rgba(0,0,0,0.5)";
     context.beginPath();
     context.rect(area.x - 1e6, area.y - 1e6, area.w + 2e6, area.h + 2e6);
     context.rect(frame.x, frame.y, frame.w, frame.h);
     context.fill("evenodd");
-    context.restore();
-    if(!this.boxes.expand) return;
-    context.save();
-    context.beginPath();
-    context.rect(frame.x, frame.y, frame.w, frame.h);
-    context.clip();
-    this._drawFill(context, frame, crop, original);
-    context.beginPath();
-    context.rect(crop.x, crop.y, crop.w, crop.h);
-    context.clip();
-    this._drawOriginal(context, original);
+    const fill = this._fillShown();
+    if(fill){
+      context.beginPath();
+      context.rect(frame.x, frame.y, frame.w, frame.h);
+      context.clip();
+      this._drawFill(context, fill, frame, crop, original);
+      context.beginPath();
+      context.rect(crop.x, crop.y, crop.w, crop.h);
+      context.clip();
+      this._drawOriginal(context, original);
+    }
     context.restore();
   }
 
   // the fill as the library paints it (FillPlan.background): its color, and with blur the picture alone scaled to cover the
   // frame (times zoom), placed by x and y, blurred by the canvas's CSS blur(), the one the library's blur matches. The canvas
   // blurs in its own pixels whatever the transform, so the deviation is given in them
-  _drawFill(context, frame, crop, original){
-    const fill = this.fill || {color: "#000000"};
+  _drawFill(context, fill, frame, crop, original){
     context.fillStyle = fill.color || "#000000";
     context.fillRect(frame.x, frame.y, frame.w, frame.h);
     if(!fill.blur) return;
@@ -961,11 +979,23 @@ class Comparator{
     context.restore();
   }
 
-  // after a run whose output has empty space: its frame, dashed, over both sides
-  _drawFrame(context, rect){
+  // while editing the boxes with their handles; after a run its crop solid and its output's frame dashed, where they cut
+  _drawOutlines(context, edit){
+    if(!this.mapping) return this._drawBoxes(context, edit);
+    const window = this.mapping.window;
+    const cropped = window.x > 0 || window.y > 0 || window.w < 1 || window.h < 1;
+    this._outline(context, edit.crop, false, cropped);
+    this._outline(context, edit.frame, true, Boolean(this.mapping.place));
+  }
+
+  _outline(context, rect, dashed, shown){
+    if(!shown) return;
     context.save();
-    context.setLineDash([6 / this.zoom.scale, 4 / this.zoom.scale]);
-    context.strokeStyle = "rgba(255,255,255,0.9)";
+    context.setLineDash(dashed ? [6 / this.zoom.scale, 4 / this.zoom.scale] : []);
+    context.strokeStyle = "rgba(0,0,0,0.55)";
+    context.lineWidth = 3.6 / this.zoom.scale;
+    context.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    context.strokeStyle = "#fff";
     context.lineWidth = 1.5 / this.zoom.scale;
     context.strokeRect(rect.x, rect.y, rect.w, rect.h);
     context.restore();
