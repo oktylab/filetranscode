@@ -727,11 +727,19 @@ class Comparator{
       if(plan.edit) this._drawBoxes(context, plan.edit);
     } else {
       const showDivider = Boolean(this.original && this.result && plan.original && plan.result);
+      // the original's side holds the original alone, as the result's side holds the result alone
+      context.save();
+      if(showDivider){
+        context.beginPath();
+        context.rect(dividerX - 2e6, -1e6, 2e6, 2e6);
+        context.clip();
+      }
       if(plan.edit) this._drawEdit(context, plan.edit, plan.area);
       else {
         this._drawOriginal(context, plan.original);
         if(plan.original) this._drawCropWindow(context, plan.original, {x: 0, y: 0, w, h});
       }
+      context.restore();
       if(this.result && plan.result){
         context.save();
         if(showDivider){
