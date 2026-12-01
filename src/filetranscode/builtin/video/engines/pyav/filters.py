@@ -20,7 +20,7 @@ ROTATE_STEPS: dict[int, list[tuple[str, str]]] = {
 
 def video_steps(plan, metadata) -> list[tuple[str, str]]:
     if plan.place:
-        raise UnsatisfiableError("a crop reaching past the frame needs the ffmpeg engine")
+        raise UnsatisfiableError("an expand needs the ffmpeg engine")
     steps = list(ROTATE_STEPS.get(metadata.rotation, []))
     if metadata.sar != 1.0:
         steps += [("scale", f"{metadata.width}:{metadata.height}"), ("setsar", "1")]

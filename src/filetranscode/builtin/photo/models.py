@@ -68,12 +68,11 @@ class Filters(Model):
 ###########################################################################################################
 ###########################################################################################################
 class Crop(Model):
-    # the kept box of the displayed image: left and right edges as fractions of its width, top and bottom of its height. It
-    # may reach past any edge (below 0, above 1): what it holds past the image is empty space, which the fill paints
-    x1: float = Field(allow_inf_nan=False)
-    y1: float = Field(allow_inf_nan=False)
-    x2: float = Field(allow_inf_nan=False)
-    y2: float = Field(allow_inf_nan=False)
+    # the kept rectangle of the displayed image: left and right edges as fractions of its width, top and bottom of its height
+    x1: float = Field(ge=0, le=1)
+    y1: float = Field(ge=0, le=1)
+    x2: float = Field(ge=0, le=1)
+    y2: float = Field(ge=0, le=1)
 
     @model_validator(mode="after")
     def _ordered(self) -> "Crop":
@@ -84,8 +83,20 @@ class Crop(Model):
 
 ###########################################################################################################
 ###########################################################################################################
+class Expand(Model):
+    # the output's box around the picture (what the crop keeps, or the whole image): its left and right edges as fractions of
+    # the picture's width, top and bottom of its height, at or past the picture's own (x1 and y1 at most 0, x2 and y2 at
+    # least 1); what it holds past the picture is empty space, which the fill paints
+    x1: float = Field(le=0, allow_inf_nan=False)
+    y1: float = Field(le=0, allow_inf_nan=False)
+    x2: float = Field(ge=1, allow_inf_nan=False)
+    y2: float = Field(ge=1, allow_inf_nan=False)
+
+
+###########################################################################################################
+###########################################################################################################
 class Fill(Model):
-    """What paints the empty space of a crop reaching past the image: its color, or with blur the picture itself, scaled to
+    """What paints the empty space an expand leaves around the picture: its color, or with blur the picture itself, scaled to
     cover the output (times zoom), placed by x and y the way CSS object-position percentages place an image (0 its left or
     top edge on the output's, 1 its right or bottom edge on the output's) and blurred like CSS blur(), whose standard
     deviation blur gives as a fraction of the output's shorter side. Past its own edges the blurred picture is transparent
@@ -100,8 +111,9 @@ class Fill(Model):
 ###########################################################################################################
 ###########################################################################################################
 class Edits(Model):
-    # a crop rectangle wins over aspect, which is then ignored
+    # a crop or an expand wins over aspect, which is then ignored
     crop: Crop | None = None
+    expand: Expand | None = None
     fill: Fill = Fill()
     aspect: str | None = Field(default=None, json_schema_extra=ui(widget="aspect", choices=["9:16", "16:9", "1:1", "4:5", "2:3"]))
     background: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
@@ -120,7 +132,7 @@ class CropPlan(Model):
 ###########################################################################################################
 ###########################################################################################################
 class PlacePlan(Model):
-    """Where the picture lands on an output a crop reaching past the image gives empty space, as fractions of the output's
+    """Where the picture lands on an output an expand gives empty space, as fractions of the output's
     width and height (so the output's size can change after it is planned, as a byte cap shrinks it); rect gives it in
     pixels."""
     x: float

@@ -71,41 +71,53 @@ def _aspect_demand(limits) -> str:
     return " or ".join(parts)
 
 
-def _crop_box(crop, width: int, height: int) -> tuple[CropPlan, int, int, PlacePlan | None]:
-    """The crop box in image pixels: the part of the image it keeps, its own size (the output's before its size is fitted)
-    and, when it reaches past the image, where that part lands on it."""
-    left, top, right, bottom = round(crop.x1 * width), round(crop.y1 * height), round(crop.x2 * width), round(crop.y2 * height)
-    x, y, x2, y2 = max(left, 0), max(top, 0), min(right, width), min(bottom, height)
-    if x2 <= x or y2 <= y:
+def _crop_box(crop, width: int, height: int) -> CropPlan:
+    x, y = round(crop.x1 * width), round(crop.y1 * height)
+    right, bottom = min(round(crop.x2 * width), width), min(round(crop.y2 * height), height)
+    if right <= x or bottom <= y:
         raise UnsatisfiableError(f"crop ({crop.x1:g}, {crop.y1:g}) to ({crop.x2:g}, {crop.y2:g}) keeps no pixels of the {width}x{height} image")
-    box_width, box_height = right - left, bottom - top
-    place = None if (left, top, right, bottom) == (x, y, x2, y2) else PlacePlan(
-        x=(x - left) / box_width, y=(y - top) / box_height, width=(x2 - x) / box_width, height=(y2 - y) / box_height,
-    )
-    return CropPlan(x=x, y=y, width=x2 - x, height=y2 - y), box_width, box_height, place
+    return CropPlan(x=x, y=y, width=right - x, height=bottom - y)
+
+
+def _expand_box(expand, width: int, height: int) -> tuple[int, int, PlacePlan | None]:
+    """The expand box around a width x height picture: its size (the output's before its size is fitted) and where the picture
+    lands on it, None when it adds nothing. The empty space on each side is a whole number of pixels."""
+    left, top = round(-expand.x1 * width), round(-expand.y1 * height)
+    right, bottom = round((expand.x2 - 1) * width), round((expand.y2 - 1) * height)
+    box_width, box_height = left + width + right, top + height + bottom
+    if (left, top, right, bottom) == (0, 0, 0, 0):
+        return width, height, None
+    return box_width, box_height, PlacePlan(x=left / box_width, y=top / box_height, width=width / box_width, height=height / box_height)
 
 
 def _filled(config, metadata) -> bool:
-    # a crop leaving empty space draws the picture over its fill, which leaves nothing transparent
-    return config.edits.crop is not None and _crop_box(config.edits.crop, metadata.width, metadata.height)[3] is not None
+    # an expand leaving empty space draws the picture over its fill, which leaves nothing transparent
+    edits = config.edits
+    if edits.expand is None:
+        return False
+    window = _crop_box(edits.crop, metadata.width, metadata.height) if edits.crop else CropPlan(x=0, y=0, width=metadata.width, height=metadata.height)
+    return _expand_box(edits.expand, window.width, window.height)[2] is not None
 
 
 class PlanCrop(Node):
     async def __call__(self, ctx):
         config, plan = param(ctx, "config"), ctx.plan
         limits, edits = config.photo_constraints, config.edits
-        if edits.crop:
-            # a crop rectangle wins over an aspect, which is then ignored
-            window, width, height, place = _crop_box(edits.crop, plan.width, plan.height)
+        if edits.crop or edits.expand:
+            # a crop or an expand wins over an aspect, which is then ignored: the crop keeps its part of the image, the
+            # expand puts empty space around that part, and the box they give is the shape the constraints check
+            window = _crop_box(edits.crop, plan.width, plan.height) if edits.crop else None
+            picture = (window.width, window.height) if window else (plan.width, plan.height)
+            width, height, place = _expand_box(edits.expand, *picture) if edits.expand else (*picture, None)
             if not _aspect_allowed(width / height, limits):
-                raise UnsatisfiableError(f"crop {width}x{height} is not allowed; requires {_aspect_demand(limits)}")
-            if (width, height) != (plan.width, plan.height) or place:
-                if (window.width, window.height) != (plan.width, plan.height):
-                    plan.crop = window
-                if place:
-                    plan.place, plan.fill = place, FillPlan(**edits.fill.model_dump())
-                plan.width, plan.height = width, height
+                raise UnsatisfiableError(f"{'expand' if edits.expand else 'crop'} {width}x{height} is not allowed; requires {_aspect_demand(limits)}")
+            if window and picture != (plan.width, plan.height):
+                plan.crop = window
                 plan.reasons.append("crop")
+            if place:
+                plan.place, plan.fill = place, FillPlan(**edits.fill.model_dump())
+                plan.reasons.append("expand")
+            plan.width, plan.height = width, height
             return ctx
         requested = edits.aspect
         target = aspect_of(requested) if requested else None

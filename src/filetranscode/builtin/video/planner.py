@@ -55,36 +55,45 @@ def _check_aspect(effective: float, subject: str, limits) -> None:
         raise UnsatisfiableError(f"{subject} is outside [{limits.min_aspect or 0:g}, {limits.max_aspect or math.inf:g}] (width:height)")
 
 
-def _crop_box(crop, width: int, height: int) -> tuple[CropPlan, int, int, PlacePlan | None]:
-    """The crop box in frame pixels: the part of the frame it keeps, its own size (the output's before its size is fitted)
-    and, when it reaches past the frame, where that part lands on it. Every edge lands on an even pixel: 4:2:0 video keeps
-    one color sample per 2x2 pixels, and its encoders refuse odd sizes."""
-    left, top, right, bottom = (2 * round(value / 2) for value in (crop.x1 * width, crop.y1 * height, crop.x2 * width, crop.y2 * height))
-    x, y, x2, y2 = max(left, 0), max(top, 0), min(right, width // 2 * 2), min(bottom, height // 2 * 2)
-    if x2 <= x or y2 <= y:
+def _crop_box(crop, width: int, height: int) -> CropPlan:
+    # every edge lands on an even pixel: 4:2:0 video keeps one color sample per 2x2 pixels, and its encoders refuse odd sizes
+    x, y = 2 * round(crop.x1 * width / 2), 2 * round(crop.y1 * height / 2)
+    right, bottom = min(2 * round(crop.x2 * width / 2), width // 2 * 2), min(2 * round(crop.y2 * height / 2), height // 2 * 2)
+    if right <= x or bottom <= y:
         raise UnsatisfiableError(f"crop ({crop.x1:g}, {crop.y1:g}) to ({crop.x2:g}, {crop.y2:g}) keeps no pixels of the {width}x{height} frame")
-    box_width, box_height = right - left, bottom - top
-    place = None if (left, top, right, bottom) == (x, y, x2, y2) else PlacePlan(
-        x=(x - left) / box_width, y=(y - top) / box_height, width=(x2 - x) / box_width, height=(y2 - y) / box_height,
-    )
-    return CropPlan(x=x, y=y, width=x2 - x, height=y2 - y), box_width, box_height, place
+    return CropPlan(x=x, y=y, width=right - x, height=bottom - y)
+
+
+def _expand_box(expand, width: int, height: int) -> tuple[int, int, PlacePlan | None]:
+    """The expand box around a width x height picture: its size (the output's before its size is fitted) and where the picture
+    lands on it, None when it adds nothing. The empty space on each side is a whole number of even pixels, as every edge of
+    4:2:0 video is."""
+    left, top = 2 * round(-expand.x1 * width / 2), 2 * round(-expand.y1 * height / 2)
+    right, bottom = 2 * round((expand.x2 - 1) * width / 2), 2 * round((expand.y2 - 1) * height / 2)
+    box_width, box_height = left + width + right, top + height + bottom
+    if (left, top, right, bottom) == (0, 0, 0, 0):
+        return width, height, None
+    return box_width, box_height, PlacePlan(x=left / box_width, y=top / box_height, width=width / box_width, height=height / box_height)
 
 
 class PlanCrop(Node):
     async def __call__(self, ctx):
         config, plan = param(ctx, "config"), ctx.plan
         limits, edits = config.video_constraints, config.edits
-        if edits.crop:
-            # a crop rectangle wins over an aspect, which is then ignored
-            window, width, height, place = _crop_box(edits.crop, plan.width, plan.height)
-            _check_aspect(width / height, f"crop {width}x{height}", limits)
-            if (width, height) != (plan.width, plan.height) or place:
-                if (window.width, window.height) != (plan.width, plan.height):
-                    plan.crop = window
-                if place:
-                    plan.place, plan.fill = place, FillPlan(**edits.fill.model_dump())
-                plan.width, plan.height = width, height
+        if edits.crop or edits.expand:
+            # a crop or an expand wins over an aspect, which is then ignored: the crop keeps its part of the frame, the
+            # expand puts empty space around that part, and the box they give is the shape the constraints check
+            window = _crop_box(edits.crop, plan.width, plan.height) if edits.crop else None
+            picture = (window.width, window.height) if window else (plan.width, plan.height)
+            width, height, place = _expand_box(edits.expand, *picture) if edits.expand else (*picture, None)
+            _check_aspect(width / height, f"{'expand' if edits.expand else 'crop'} {width}x{height}", limits)
+            if window and picture != (plan.width, plan.height):
+                plan.crop = window
                 plan.reasons.video.append("crop")
+            if place:
+                plan.place, plan.fill = place, FillPlan(**edits.fill.model_dump())
+                plan.reasons.video.append("expand")
+            plan.width, plan.height = width, height
             return ctx
         requested = edits.aspect
         target = aspect_of(requested) if requested else None
