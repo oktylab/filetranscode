@@ -129,24 +129,24 @@ class PhotoPipeline(Pipeline):
 
     #####################################################
     #####################################################
-    @node("probe", public=True)
+    @node("probe", public=True, icon="probe")
     def probe(self, input: InputLike, engine: EngineChoice = "pillow") -> list[PhotoMetadata]:
         return Sequence(self.ref("resolve"), self.engine_operation("probe"), Out("metadata.before"))
 
     #####################################################
     #####################################################
-    @node("plan", public=True)
+    @node("plan", public=True, icon="plan")
     def plan(self, config: PhotoConfig, input: InputLike | None = None, metadata: PhotoMetadata | None = None) -> ExportPlan:
         return Sequence(self.ref("prepare"), Out("plan"))
 
     #####################################################
     #####################################################
-    @node("export", public=True)
+    @node("export", public=True, icon="export")
     def export(self, input: InputLike, output: OutputLike, config: PhotoConfig) -> Any:
         return Sequence(self.ref("prepare"), self.ref("execute"), Set(probe="after"), self.engine_operation("probe"), self.ref("output"))
 
     #####################################################
     #####################################################
-    @node("presets", public=True)
+    @node("presets", public=True, icon="presets")
     def presets(self) -> dict[str, PhotoPreset]:
         return PresetIndex(self._registry)

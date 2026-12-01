@@ -1,14 +1,21 @@
 <div class="oplayout">
 <aside class="controls">
+<div class="pane-card">
+<div class="pane-body">
 {% include "form.html" %}
+</div>
+</div>
+{# the tab on the pane's edge folds it to that edge and opens it again #}
+<svg class="pane-tab-shape" width="20" height="38" aria-hidden="true"><path d="M -1 0 L 0 0 A 6 6 0 0 0 6 6 A 13 13 0 0 1 6 32 A 6 6 0 0 0 0 38 L -1 38 Z"/></svg>
+<button type="button" class="pane-tab" data-toggle="pane" title="fold or open the controls"><svg class="icon"><use href="/static/icons.svg#chevron-left"/></svg></button>
 </aside>
 <section class="work">
 <div class="viewbar" id="viewbar" hidden>
   <span class="seg" id="seg">
-    <button type="button" data-view="split">split</button>
-    <button type="button" data-view="side">side</button>
+    <button type="button" data-view="split"><svg class="icon"><use href="/static/icons.svg#split-view"/></svg>split</button>
+    <button type="button" data-view="side"><svg class="icon"><use href="/static/icons.svg#side-view"/></svg>side</button>
   </span>
-  <a id="download" download="result" aria-label="download" class="iconlink"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></a>
+  <a id="download" download="result" aria-label="download" class="iconlink"><svg class="icon"><use href="/static/icons.svg#download"/></svg></a>
 </div>
 <div class="stage" id="stage" hidden>
   <div class="tiles" id="inputs-grid" hidden></div>
@@ -16,10 +23,10 @@
   <div class="frame" id="frame">
     <canvas id="stagecanvas"></canvas>
     <div class="stage-fallback" id="stage-fallback" hidden></div>
-    <div class="spin" id="spin" hidden></div>
+    <div class="spin" id="spin" hidden>{% include "_spinner.html" %}</div>
   </div>
   <div class="transport" id="transport" hidden>
-    <button type="button" id="tp-play">►</button>
+    <button type="button" id="tp-play" aria-label="play"><svg class="icon"><use href="/static/icons.svg#play"/></svg></button>
     <div class="tp-track">
       <div class="tp-markers" id="tp-markers" hidden></div>
       <input type="range" id="tp-seek" min="0" max="1000" value="0">

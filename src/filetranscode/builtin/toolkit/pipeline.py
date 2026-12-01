@@ -13,13 +13,16 @@ from .extend import extend_model
 
 ###########################################################################################################
 ###########################################################################################################
-def node(name: str, *, public: bool = False):
+def node(name: str, *, public: bool = False, icon: str | None = None):
+    """icon names the web ui's symbol for a public node's page (a symbol id in web/static/icons.svg); without one the page gets
+    the generic symbol."""
     if not isinstance(name, str):
         raise TypeError("@node requires an explicit name: @node(\"resolve\"), not bare @node")
 
     def wrap(fn):
         fn._node_name = name
         fn._node_public = public
+        fn._node_icon = icon
         return fn
     return wrap
 

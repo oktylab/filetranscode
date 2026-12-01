@@ -1,3 +1,57 @@
+// a symbol of the page's sprite (static/icons.svg, its url on body[data-icons])
+function icon(name){
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "icon");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `${document.body.dataset.icons}#${name}`);
+  svg.appendChild(use);
+  return svg;
+}
+
+// a range's track filled up to its value, a dual range's between its two ends, as the admin's sliders are: the fill is
+// a gradient on the track, redrawn whenever the value changes, typed or set by a script (the transport seek is set on
+// every frame), so the value setter of each range redraws it
+const NATIVE_INPUT_VALUE = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+function rangeFill(range){
+  const dual = range.closest(".dual");
+  const share = input => {
+    const low = Number(input.min || 0), high = Number(input.max || 100);
+    return high > low ? (Number(NATIVE_INPUT_VALUE.get.call(input)) - low) / (high - low) * 100 : 0;
+  };
+  const paint = () => {
+    if(!dual){range.style.setProperty("--fill", `${share(range)}%`); return;}
+    const ends = [...dual.querySelectorAll('input[type="range"]')].map(share).sort((a, b) => a - b);
+    dual.style.setProperty("--from", `${ends[0]}%`);
+    dual.style.setProperty("--to", `${ends[ends.length - 1]}%`);
+  };
+  Object.defineProperty(range, "value", {configurable: true, get(){return NATIVE_INPUT_VALUE.get.call(this);}, set(value){NATIVE_INPUT_VALUE.set.call(this, value); paint();}});
+  range.addEventListener("input", paint);
+  paint();
+  return paint;
+}
+document.addEventListener("DOMContentLoaded", () => {
+  const painters = [...document.querySelectorAll('input[type="range"]')].map(rangeFill);
+  document.addEventListener("reset", () => setTimeout(() => painters.forEach(paint => paint())));
+});
+
+// the sidebar folds to its icon rail and the side pane to its edge; each stays as it was left (restored in the page's
+// head before the first paint), and they only animate once the page has drawn
+function setFolded(name, folded){
+  const root = document.documentElement;
+  if(folded) root.dataset[name] = "folded";
+  else delete root.dataset[name];
+  if(name === "pane") document.querySelectorAll(".pane-body").forEach(body => body.inert = folded);
+  try{folded ? localStorage.setItem(`ft-${name}`, "folded") : localStorage.removeItem(`ft-${name}`);}catch(error){}
+}
+document.addEventListener("click", event => {
+  const toggle = event.target.closest && event.target.closest("[data-toggle]");
+  if(toggle) setFolded(toggle.dataset.toggle, document.documentElement.dataset[toggle.dataset.toggle] !== "folded");
+});
+document.addEventListener("DOMContentLoaded", () => {
+  if(document.documentElement.dataset.pane === "folded") document.querySelectorAll(".pane-body").forEach(body => body.inert = true);
+  requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add("ready")));
+});
+
 const blobSlots = {};
 function blobFor(slot, source){
   if(blobSlots[slot]) URL.revokeObjectURL(blobSlots[slot]);
@@ -15,12 +69,12 @@ function renderJson(value, changed, path){
     const copy = document.createElement("button");
     copy.type = "button";
     copy.className = "j-copy";
-    copy.textContent = "⧉";
+    copy.appendChild(icon("copy"));
     copy.onclick = event => {
       event.stopPropagation();
       navigator.clipboard.writeText(text);
-      copy.textContent = "✓";
-      setTimeout(() => copy.textContent = "⧉", 900);
+      copy.replaceChildren(icon("check"));
+      setTimeout(() => copy.replaceChildren(icon("copy")), 900);
     };
     const block = child.querySelector(":scope>.j-block");
     block ? child.insertBefore(copy, block) : row.appendChild(copy);
@@ -52,7 +106,7 @@ function renderJson(value, changed, path){
     if(entries.length){
       const caret = document.createElement("span");
       caret.className = "j-caret";
-      caret.textContent = "\u25be";
+      caret.appendChild(icon("chevron"));
       wrap.appendChild(caret);
       const dots = document.createElement("span");
       dots.className = "j-dots";
@@ -100,12 +154,12 @@ function renderJson(value, changed, path){
     toggle.type = "button";
     toggle.className = "j-toggle-all";
     toggle.title = "expand / collapse all";
-    toggle.textContent = "⊟";
+    toggle.appendChild(icon("collapse"));
     toggle.onclick = () => {
       const wraps = [...root.querySelectorAll(".j-caret")].map(caret => caret.parentElement);
       const anyFolded = wraps.some(wrap => wrap.classList.contains("j-fold"));
       wraps.forEach(wrap => wrap.classList.toggle("j-fold", !anyFolded && wrap !== rootEl));
-      toggle.textContent = anyFolded ? "⊟" : "⊞";
+      toggle.replaceChildren(icon(anyFolded ? "collapse" : "expand"));
     };
     root.appendChild(toggle);
   }
@@ -263,6 +317,159 @@ function initForm(form){
     zone.addEventListener("drop", event => {event.preventDefault(); zone.classList.remove("over"); file.files = event.dataTransfer.files; file.dispatchEvent(new Event("change"));});
     update();
   });
+  // last: a picker wraps its select, and the handlers above find their inputs next to the selects
+  const pickers = [...form.querySelectorAll("select")].map(picker);
+  form.addEventListener("reset", () => setTimeout(() => pickers.forEach(refresh => refresh())));
+}
+
+// A select shown as a menu the page draws (the browser's own list cannot be styled). The select stays in the form,
+// hidden, as the value every script reads and sets; the menu writes to it and redraws whenever it is set.
+const NATIVE_VALUE = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+const NATIVE_INDEX = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex");
+
+function picker(select){
+  const wrap = document.createElement("span");
+  wrap.className = "picker";
+  select.replaceWith(wrap);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "picker-button";
+  button.setAttribute("aria-haspopup", "listbox");
+  button.setAttribute("aria-expanded", "false");
+  const label = document.createElement("span");
+  button.appendChild(label);
+  const menu = document.createElement("div");
+  menu.className = "picker-menu";
+  menu.setAttribute("role", "listbox");
+  menu.popover = "manual";
+  const list = document.createElement("div");
+  list.className = "picker-list";
+  menu.appendChild(list);
+  wrap.append(select, button, menu);
+  let active = -1, typed = "", typedAt = 0;
+
+  const index = () => NATIVE_INDEX.get.call(select);
+  const refresh = () => {const option = select.options[index()]; label.textContent = option ? option.textContent : "";};
+  for(const [name, native] of [["value", NATIVE_VALUE], ["selectedIndex", NATIVE_INDEX]]){
+    Object.defineProperty(select, name, {configurable: true, get(){return native.get.call(this);}, set(value){native.set.call(this, value); refresh();}});
+  }
+  const shown = () => menu.matches(":popover-open");
+  const highlight = (target, reveal) => {
+    active = target;
+    [...list.children].forEach((item, position) => item.classList.toggle("active", position === target));
+    if(reveal && list.children[target]) list.children[target].scrollIntoView({block: "nearest"});
+  };
+  const place = () => {
+    const box = button.getBoundingClientRect();
+    const below = innerHeight - box.bottom - 12, above = box.top - 12;
+    const up = list.scrollHeight > below && above > below;
+    menu.style.transformOrigin = up ? "bottom" : "top";
+    menu.style.minWidth = `${box.width}px`;
+    menu.style.maxHeight = `${Math.min(340, up ? above : below)}px`;
+    menu.style.top = up ? "" : `${box.bottom + 4}px`;
+    menu.style.bottom = up ? `${innerHeight - box.top + 4}px` : "";
+    menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - menu.offsetWidth - 8))}px`;
+  };
+  const outside = event => {if(!wrap.contains(event.target) && !menu.contains(event.target)) close();};
+  const scrolled = event => {if(event.target !== list) close();};
+  const open = () => {
+    list.replaceChildren(...[...select.options].map((option, position) => {
+      const item = document.createElement("div");
+      item.className = "picker-item";
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(position === index()));
+      item.textContent = option.textContent;
+      item.onmousemove = () => {if(active !== position) highlight(position, false);};
+      item.onclick = () => choose(position);
+      return item;
+    }));
+    menu.showPopover();
+    place();
+    highlight(index(), true);
+    button.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", outside, true);
+    window.addEventListener("scroll", scrolled, true);
+    window.addEventListener("resize", close);
+  };
+  function close(){
+    if(shown()) menu.hidePopover();
+    button.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    window.removeEventListener("scroll", scrolled, true);
+    window.removeEventListener("resize", close);
+  }
+  const choose = position => {
+    const changed = position !== index();
+    NATIVE_INDEX.set.call(select, position);
+    refresh();
+    close();
+    button.focus();
+    if(changed){
+      select.dispatchEvent(new Event("input", {bubbles: true}));
+      select.dispatchEvent(new Event("change", {bubbles: true}));
+    }
+  };
+  const seek = key => {
+    const now = Date.now();
+    typed = (now - typedAt < 700 ? typed : "") + key.toLowerCase();
+    typedAt = now;
+    const found = [...select.options].findIndex(option => option.textContent.toLowerCase().startsWith(typed));
+    if(found < 0) return;
+    if(shown()) highlight(found, true);
+    else choose(found);
+  };
+
+  button.onclick = () => shown() ? close() : open();
+  button.addEventListener("keydown", event => {
+    const last = select.options.length - 1;
+    if(event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey){seek(event.key); return;}
+    if(!shown()){
+      if(event.key === "ArrowDown" || event.key === "ArrowUp"){event.preventDefault(); open();}
+      return;
+    }
+    const moves = {ArrowDown: Math.min(active + 1, last), ArrowUp: Math.max(active - 1, 0), Home: 0, End: last};
+    if(event.key in moves){event.preventDefault(); highlight(moves[event.key], true);}
+    else if(event.key === "Enter" || event.key === " "){event.preventDefault(); if(active >= 0) choose(active);}
+    else if(event.key === "Escape"){event.preventDefault(); close();}
+    else if(event.key === "Tab") close();
+  });
+  // space activates a button on its release: the menu already chose on the press
+  button.addEventListener("keyup", event => {if(event.key === " ") event.preventDefault();});
+  refresh();
+  return refresh;
+}
+
+// www's alert (web/packages/ui/src/components/toaster): a card over the dimmed page, its title, its message and an OK
+// button; OK, the dimmed page or Escape closes it
+function showAlert(title, message){
+  document.querySelectorAll(".alert").forEach(open => open.remove());
+  const alert = document.createElement("div");
+  alert.className = "alert";
+  alert.setAttribute("role", "alertdialog");
+  alert.setAttribute("aria-modal", "true");
+  const backdrop = document.createElement("div");
+  backdrop.className = "alert-backdrop";
+  const card = document.createElement("div");
+  card.className = "alert-card";
+  const text = document.createElement("div");
+  text.className = "alert-text";
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  const body = document.createElement("p");
+  body.textContent = message;
+  text.append(heading, body);
+  const ok = document.createElement("button");
+  ok.type = "button";
+  ok.textContent = "OK";
+  card.append(text, ok);
+  alert.append(backdrop, card);
+  const close = () => {alert.remove(); document.removeEventListener("keydown", escape);};
+  const escape = event => {if(event.key === "Escape") close();};
+  ok.onclick = close;
+  backdrop.onclick = close;
+  document.addEventListener("keydown", escape);
+  document.body.appendChild(alert);
+  ok.focus();
 }
 
 async function post(form){
@@ -273,16 +480,17 @@ async function post(form){
   const data = new FormData(form);
   form.querySelectorAll("input[data-range]").forEach(range => {if(!range.dataset.dirty) data.delete(range.name);});
   let response;
+  const op = new URL(form.dataset.api, location.href).pathname.split("/").pop();
   try{
     response = await fetch(form.dataset.api, {method:"POST", body:data});
   }catch(error){
     if(spin) spin.hidden = true;
-    status.textContent = String(error);
+    showAlert("The server did not answer", String(error));
     return null;
   }
   if(spin) spin.hidden = true;
   if(!response.ok){
-    status.textContent = await response.text();
+    showAlert(`${op[0].toUpperCase()}${op.slice(1)} failed`, await response.text());
     return null;
   }
   loadTrace(response);
@@ -309,7 +517,7 @@ function stepBox(step){
     fold = document.createElement("button");
     fold.type = "button";
     fold.className = "fold";
-    fold.textContent = "▾";
+    fold.appendChild(icon("chevron"));
     fold.onclick = event => {event.stopPropagation(); wrap.classList.toggle("folded");};
   }
   if(step.label){
@@ -614,7 +822,8 @@ function enableTransport(){
   seek.onchange = () => seeking = false;
   const tick = () => {
     if(comparator){
-      play.textContent = comparator.paused ? "\u25BA" : "\u2759\u2759";
+      const shape = comparator.paused ? "play" : "pause";
+      if(play.dataset.shape !== shape){play.dataset.shape = shape; play.replaceChildren(icon(shape));}
       time.textContent = formatTime(comparator.time) + " / " + formatTime(comparator.duration);
       if(!seeking && Number.isFinite(comparator.duration) && comparator.duration > 0){
         seek.value = Math.round((comparator.time / comparator.duration) * 1000);
@@ -657,7 +866,7 @@ function nodeBox(data, key){
     fold = document.createElement("button");
     fold.type = "button";
     fold.className = "fold";
-    fold.textContent = "▾";
+    fold.appendChild(icon("chevron"));
     fold.onclick = event => {event.stopPropagation(); wrap.classList.toggle("folded");};
   }
   if(key){const chip = document.createElement("span"); chip.className = "key"; chip.textContent = key; wrap.appendChild(chip);}

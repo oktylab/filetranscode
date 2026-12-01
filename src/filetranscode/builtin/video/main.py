@@ -145,25 +145,25 @@ class VideoPipeline(Pipeline):
 
     #####################################################
     #####################################################
-    @node("probe", public=True)
+    @node("probe", public=True, icon="probe")
     def probe(self, input: InputLike, engine: EngineChoice = "ffmpeg") -> list[VideoMetadata]:
         return Sequence(self.ref("resolve"), self.engine_operation("probe"), Out("metadata.before"))
 
     #####################################################
     #####################################################
-    @node("plan", public=True)
+    @node("plan", public=True, icon="plan")
     def plan(self, config: VideoConfig, input: InputLike | None = None, metadata: VideoMetadata | None = None) -> ExportPlan:
         return Sequence(self.ref("prepare"), Out("plan"))
 
     #####################################################
     #####################################################
-    @node("export", public=True)
+    @node("export", public=True, icon="export")
     def export(self, input: InputLike, output: OutputLike, config: VideoConfig, plan: ExportPlan | None = None) -> Any:
         return Sequence(self.ref("prepare"), self.ref("execute"), Set(probe="after"), self.engine_operation("probe"), self.ref("output"))
 
     #####################################################
     #####################################################
-    @node("fanout", public=True)
+    @node("fanout", public=True, icon="fanout")
     def fanout(self, input: InputLike, output: OutputLike, config: VideoConfig, chunk_seconds: float = 60.0, plan: ExportPlan | None = None) -> Any:
         return Sequence(
             self.ref("prepare"),
@@ -175,7 +175,7 @@ class VideoPipeline(Pipeline):
 
     #####################################################
     #####################################################
-    @node("split", public=True)
+    @node("split", public=True, icon="split")
     def split(self, input: InputLike, output: OutputLike, config: VideoConfig, chunk_seconds: float = 60.0, plan: ExportPlan | None = None) -> list[Chunk]:
         # given the export plan, the chunks carry video only (see chunk_plans and merge, for exporting them on separate machines);
         # each chunk comes with the source time it covers, which chunk_plans and merge take as durations
@@ -192,7 +192,7 @@ class VideoPipeline(Pipeline):
 
     #####################################################
     #####################################################
-    @node("merge", public=True)
+    @node("merge", public=True, icon="merge")
     def merge(self, inputs: InputsLike, output: OutputLike, engine: EngineChoice = "ffmpeg", input: InputLike | None = None, plan: ExportPlan | None = None, durations: list[float] | None = None) -> Any:
         # given the source and the plan split was given (chunk_plans derived each chunk's export from it), the soundtrack is cut, stretched and encoded once from the source;
         # given also the split's durations, each chunk is placed by the length its plan gives instead of by where its file ends
@@ -211,6 +211,6 @@ class VideoPipeline(Pipeline):
 
     #####################################################
     #####################################################
-    @node("presets", public=True)
+    @node("presets", public=True, icon="presets")
     def presets(self) -> dict[str, VideoPreset]:
         return PresetIndex(self._registry)

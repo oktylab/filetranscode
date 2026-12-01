@@ -4,23 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>filetranscode</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ version }}">
 <link rel="stylesheet" href="/static/style.css?v={{ version }}">
+{# the folded sidebar and pane are restored before the first paint, so the page never jumps #}
+<script>try{for(const [key, name] of [["ft-sidebar", "sidebar"], ["ft-pane", "pane"]]){const value = localStorage.getItem(key); if(value) document.documentElement.dataset[name] = value;}}catch(error){}</script>
 <script src="/static/mp4demux.js?v={{ version }}"></script>
 <script src="/static/player.js?v={{ version }}"></script>
 <script src="/static/app.js?v={{ version }}"></script>
 </head>
-<body>
+<body data-icons="/static/icons.svg?v={{ version }}">
 <div class="shell">
-<nav>
-  <h1><a href="/">filetranscode</a></h1>
+<nav class="sidebar">
+  <div class="glass" aria-hidden="true"></div>
+  <h1><a href="/" title="filetranscode"><span class="slot"><svg class="icon"><use href="/static/icons.svg?v={{ version }}#logo"/></svg></span><span class="label">filetranscode</span></a></h1>
+  <div class="groups">
   {% for group in groups %}
   <h3>{{ group.name }}</h3>
   <div class="pages">
   {% for page in group.pages %}
-  <a href="/{{ group.name }}/{{ page }}"{% if group.name == active_group and page == active_page %} class="active"{% endif %}>{{ page }}</a>
+  <a href="/{{ group.name }}/{{ page.name }}" title="{{ group.name }} {{ page.name }}"{% if group.name == active_group and page.name == active_page %} class="active"{% endif %}><span class="slot"><svg class="icon"><use href="/static/icons.svg?v={{ version }}#{{ page.icon }}"/></svg></span><span class="label">{{ page.name }}</span></a>
   {% endfor %}
   </div>
   {% endfor %}
+  </div>
+  <button type="button" class="fold-sidebar" data-toggle="sidebar" title="fold or expand the sidebar"><span class="slot"><svg class="icon"><use href="/static/icons.svg?v={{ version }}#sidebar"/></svg></span><span class="label">fold</span></button>
 </nav>
 <main>{{ content|safe }}</main>
 </div>

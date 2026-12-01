@@ -1,9 +1,16 @@
 <div class="oplayout">
 <aside class="controls">
+<div class="pane-card">
+<div class="pane-body">
 {% include "form.html" %}
+</div>
+</div>
+{# the tab on the pane's edge folds it to that edge and opens it again #}
+<svg class="pane-tab-shape" width="20" height="38" aria-hidden="true"><path d="M -1 0 L 0 0 A 6 6 0 0 0 6 6 A 13 13 0 0 1 6 32 A 6 6 0 0 0 0 38 L -1 38 Z"/></svg>
+<button type="button" class="pane-tab" data-toggle="pane" title="fold or open the controls"><svg class="icon"><use href="/static/icons.svg#chevron-left"/></svg></button>
 </aside>
 <section class="work">
-<div class="spin" id="spin" hidden></div>
+<div class="spin" id="spin" hidden>{% include "_spinner.html" %}</div>
 <div class="ctx" id="json" hidden></div>
 <div class="tracewrap" id="tracer" hidden>
   <div class="diagram">

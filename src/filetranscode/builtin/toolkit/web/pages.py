@@ -35,8 +35,9 @@ def render(template: str, **context: Any) -> str:
 ###########################################################################################################
 ###########################################################################################################
 class JsonPage(Node):
-    def __init__(self, pipeline_cls: type, op_name: str, input_model: type[BaseModel], registry: Registry) -> None:
+    def __init__(self, pipeline_cls: type, op_name: str, input_model: type[BaseModel], registry: Registry, icon: str | None = None) -> None:
         self.pipeline_cls = pipeline_cls
+        self.icon = icon
         self.op_name = op_name
         self.input_model = input_model
         self.registry = registry
@@ -51,8 +52,9 @@ class JsonPage(Node):
 ###########################################################################################################
 ###########################################################################################################
 class ExportPage(Node):
-    def __init__(self, pipeline_cls: type, op_name: str, input_model: type[BaseModel], registry: Registry, media: str | None = None, multiout: bool = False) -> None:
+    def __init__(self, pipeline_cls: type, op_name: str, input_model: type[BaseModel], registry: Registry, media: str | None = None, multiout: bool = False, icon: str | None = None) -> None:
         self.pipeline_cls = pipeline_cls
+        self.icon = icon
         self.op_name = op_name
         self.input_model = input_model
         self.registry = registry
@@ -75,6 +77,8 @@ class ExportPage(Node):
 ###########################################################################################################
 ###########################################################################################################
 class DiagramPage(Node):
+    icon = "graph"
+
     def __init__(self, group: str, registry: Registry) -> None:
         self.group = group
         self.registry = registry
@@ -92,16 +96,17 @@ def page_for(pipeline_cls: type, fn, op_name: str, input_model: type[BaseModel],
     annotation = inspect.signature(fn).return_annotation
     roles = input_model.roles
     if "output" in roles or "inputs" in roles:
-        return ExportPage(pipeline_cls, op_name, input_model, registry, multiout=get_origin(annotation) is list)
-    return JsonPage(pipeline_cls, op_name, input_model, registry)
+        return ExportPage(pipeline_cls, op_name, input_model, registry, multiout=get_origin(annotation) is list, icon=fn._node_icon)
+    return JsonPage(pipeline_cls, op_name, input_model, registry, icon=fn._node_icon)
 
 
 ###########################################################################################################
 ###########################################################################################################
 def layout(registry: Registry, group: str, page: str, content: str) -> str:
-    groups: dict[str, list[str]] = {}
+    groups: dict[str, list[dict[str, str]]] = {}
     for name in registry.names("web."):
         _, entry_group, entry_page = name.split(".", 2)
-        groups.setdefault(entry_group, []).append(entry_page)
-    sidebar = [{"name": entry_group, "pages": sorted(groups[entry_group])} for entry_group in sorted(groups)]
+        # a page registered without a symbol (a plugin's, say) gets the generic one
+        groups.setdefault(entry_group, []).append({"name": entry_page, "icon": getattr(registry.get(name), "icon", None) or "operation"})
+    sidebar = [{"name": entry_group, "pages": groups[entry_group]} for entry_group in sorted(groups)]
     return render("layout.html", groups=sidebar, active_group=group, active_page=page, content=content, version=asset_version())
