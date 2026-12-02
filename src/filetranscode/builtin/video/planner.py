@@ -81,8 +81,8 @@ class PlanCrop(Node):
         config, plan = param(ctx, "config"), ctx.plan
         limits, edits = config.video_constraints, config.edits
         if edits.crop or edits.expand:
-            # a crop or an expand wins over an aspect, which is then ignored: the crop keeps its part of the frame, the
-            # expand puts empty space around that part, and the box they give is the shape the constraints check
+            # the crop keeps its part of the frame, the expand puts empty space around that part, and the box they give is
+            # the shape the constraints check
             window = _crop_box(edits.crop, plan.width, plan.height) if edits.crop else None
             picture = (window.width, window.height) if window else (plan.width, plan.height)
             width, height, place = _expand_box(edits.expand, *picture) if edits.expand else (*picture, None)
@@ -95,25 +95,7 @@ class PlanCrop(Node):
                 plan.reasons.video.append("expand")
             plan.width, plan.height = width, height
             return ctx
-        requested = edits.aspect
-        target = aspect_of(requested) if requested else None
-        source = plan.width / plan.height
-        _check_aspect(target or source, f"aspect {requested}" if requested else f"source aspect {plan.width}:{plan.height}", limits)
-        if target is None or abs(source / target - 1) <= ASPECT_TOLERANCE:
-            return ctx
-        if target < source:
-            width, height = 2 * round(plan.height * target / 2), plan.height
-            refined = 2 * round(width / target / 2)
-            if refined <= plan.height:
-                height = refined
-        else:
-            width, height = plan.width, 2 * round(plan.width / target / 2)
-            refined = 2 * round(height * target / 2)
-            if refined <= plan.width:
-                width = refined
-        plan.crop = CropPlan(x=(plan.width - width) // 2 // 2 * 2, y=(plan.height - height) // 2 // 2 * 2, width=width, height=height)
-        plan.width, plan.height = width, height
-        plan.reasons.video.append("aspect")
+        _check_aspect(plan.width / plan.height, f"source aspect {plan.width}:{plan.height}", limits)
         return ctx
 
 

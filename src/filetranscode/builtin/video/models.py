@@ -141,12 +141,10 @@ class Fill(Model):
 class Edits(Model):
     trim_start: float | None = Field(default=None, ge=0, json_schema_extra=ui(widget="range", low=0, high=7200, step=0.1))
     trim_end: float | None = Field(default=None, ge=0, json_schema_extra=ui(widget="range", low=0, high=7200, step=0.1))
-    # a crop or an expand wins over aspect, which is then ignored
-    # drawn as boxes on the media (ui widget "box"): the expand's is measured around the crop's
-    crop: Crop | None = Field(default=None, json_schema_extra=ui(widget="box", icon="crop"))
-    expand: Expand | None = Field(default=None, json_schema_extra=ui(widget="box", icon="frame", around="crop"))
+    # drawn as boxes on the media (ui widget "box", with the shapes it offers): the expand's is measured around the crop's
+    crop: Crop | None = Field(default=None, json_schema_extra=ui(widget="box", icon="crop", shapes=["9:16", "16:9", "1:1", "4:5", "2:3"]))
+    expand: Expand | None = Field(default=None, json_schema_extra=ui(widget="box", icon="frame", around="crop", shapes=["9:16", "16:9", "1:1", "4:5", "2:3"]))
     fill: Fill = Fill()
-    aspect: str | None = Field(default=None, json_schema_extra=ui(widget="aspect", choices=["9:16", "16:9", "1:1", "4:5", "2:3"]))
     speed: float = Field(default=1.0, ge=0.1, le=5.0, json_schema_extra=ui(widget="range", low=0.1, high=5, step=0.1))
     volume: float = Field(default=1.0, ge=0.0, le=3.0, json_schema_extra=ui(widget="range", low=0, high=3, step=0.05))
     # path or URL of an image that replaces the first or last frame_image_frames frames (frame_image_at) of the delivered video, scaled and cropped to fill them

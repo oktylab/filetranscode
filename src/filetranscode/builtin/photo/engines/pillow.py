@@ -151,12 +151,13 @@ class PillowEngine(Engine):
             img = img.resize((width, height), Image.LANCZOS)
         if plan.color and not plan.color.identity():
             img = _filtered(img, plan.color)
-        if plan.place:
-            img = _placed(img, plan, x, y)
+        # the picture on its own backdrop first, then on the fill: its transparent parts show the backdrop, or the fill
         if plan.background:
             flat = Image.new("RGB", img.size, plan.background)
             flat.paste(img, mask=img.getchannel("A") if img.mode == "RGBA" else None)
             img = flat
+        if plan.place:
+            img = _placed(img, plan, x, y)
         options = dict(plan.options)
         if traits.lossy and plan.quality and plan.quality.quality:
             options["quality"] = plan.quality.quality
@@ -209,12 +210,12 @@ class PillowEngine(Engine):
                     rgba = rgba.resize((width, height), Image.LANCZOS)
                 if apply_color:
                     rgba = _filtered(rgba, plan.color)
-                if plan.place:
-                    rgba = _placed(rgba, plan, x, y)
                 if plan.background:
                     flat = Image.new("RGB", rgba.size, plan.background)
                     flat.paste(rgba, mask=rgba.getchannel("A"))
                     rgba = flat
+                if plan.place:
+                    rgba = _placed(rgba, plan, x, y)
                 frames.append(rgba)
         except (OSError, EOFError, SyntaxError) as error:
             img.close()
@@ -268,7 +269,9 @@ def _normalized(img: Image.Image, icc_bytes: bytes | None, alpha: bool, to_srgb:
 ###########################################################################################################
 ###########################################################################################################
 def _placed(img: Image.Image, plan, x: int, y: int) -> Image.Image:
-    return filled(img, plan.fill, (plan.width, plan.height), x, y, plan.fill.color)
+    # the fill covers the output, so nothing of it is transparent
+    placed = filled(img, plan.fill, (plan.width, plan.height), x, y, plan.fill.color)
+    return placed.convert("RGB") if placed.mode == "RGBA" else placed
 
 
 ###########################################################################################################

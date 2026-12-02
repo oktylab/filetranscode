@@ -104,8 +104,8 @@ class PlanCrop(Node):
         config, plan = param(ctx, "config"), ctx.plan
         limits, edits = config.photo_constraints, config.edits
         if edits.crop or edits.expand:
-            # a crop or an expand wins over an aspect, which is then ignored: the crop keeps its part of the image, the
-            # expand puts empty space around that part, and the box they give is the shape the constraints check
+            # the crop keeps its part of the image, the expand puts empty space around that part, and the box they give is
+            # the shape the constraints check
             window = _crop_box(edits.crop, plan.width, plan.height) if edits.crop else None
             picture = (window.width, window.height) if window else (plan.width, plan.height)
             width, height, place = _expand_box(edits.expand, *picture) if edits.expand else (*picture, None)
@@ -119,22 +119,8 @@ class PlanCrop(Node):
                 plan.reasons.append("expand")
             plan.width, plan.height = width, height
             return ctx
-        requested = edits.aspect
-        target = aspect_of(requested) if requested else None
-        source = plan.width / plan.height
-        effective = target or source
-        if not _aspect_allowed(effective, limits):
-            subject = f"aspect {requested}" if requested else f"source aspect {plan.width}:{plan.height}"
-            raise UnsatisfiableError(f"{subject} is not allowed; requires {_aspect_demand(limits)}")
-        if target is None or abs(source / target - 1) <= ASPECT_TOLERANCE:
-            return ctx
-        if target < source:
-            width, height = round(plan.height * target), plan.height
-        else:
-            width, height = plan.width, round(plan.width / target)
-        plan.crop = CropPlan(x=(plan.width - width) // 2, y=(plan.height - height) // 2, width=width, height=height)
-        plan.width, plan.height = width, height
-        plan.reasons.append("aspect")
+        if not _aspect_allowed(plan.width / plan.height, limits):
+            raise UnsatisfiableError(f"source aspect {plan.width}:{plan.height} is not allowed; requires {_aspect_demand(limits)}")
         return ctx
 
 
@@ -220,10 +206,12 @@ class PlanAlpha(Node):
         plan, config, metadata = ctx.plan, param(ctx, "config"), ctx.metadata.before[0]
         if not metadata.alpha or (metadata.animated and not plan.still):
             return ctx
+        # background is the picture's own backdrop; without one its transparent parts show what is behind it: an expand's
+        # fill, or the white a format without transparency needs when nothing is
         if config.edits.background is not None:
             plan.background = config.edits.background
             plan.reasons.append("alpha")
-        elif not format_of(plan.format).alpha:
+        elif not format_of(plan.format).alpha and not plan.place:
             plan.background = DEFAULT_BACKGROUND
             plan.reasons.append("alpha")
         return ctx

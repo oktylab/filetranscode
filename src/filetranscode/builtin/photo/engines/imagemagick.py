@@ -142,13 +142,14 @@ class ImageMagickEngine(Engine):
         if plan.place and plan.fill.blur:
             # ImageMagick's blurs are not Chromium's three box blurs (css.css_blur), which pillow's engine draws exactly
             raise UnsatisfiableError("a blurred fill needs the pillow engine")
-        if plan.place:
-            # the output in the fill color with the picture drawn over it, its top left corner at its place (-extent's negative
-            # offset); like CSS, the picture's transparent parts show the fill
-            args += ["-background", plan.fill.color, "-gravity", "NorthWest", "-extent", f"{plan.width}x{plan.height}-{x}-{y}", "+gravity"]
+        # the picture on its own backdrop first, then on the fill: its transparent parts show the backdrop, or the fill
         if plan.background:
             args += ["-background", plan.background, "-alpha", "remove", "-alpha", "off"]
-        elif not traits.alpha:
+        if plan.place:
+            # the output in the fill color with the picture drawn over it, its top left corner at its place (-extent's negative
+            # offset), then what is still transparent of the picture over that same color
+            args += ["-background", plan.fill.color, "-gravity", "NorthWest", "-extent", f"{plan.width}x{plan.height}-{x}-{y}", "+gravity", "-alpha", "remove", "-alpha", "off"]
+        elif not plan.background and not traits.alpha:
             args += ["-alpha", "off"]
         if traits.lossy and plan.quality and plan.quality.quality:
             args += ["-quality", str(plan.quality.quality)]
