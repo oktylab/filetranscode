@@ -6,12 +6,15 @@ class VideoSource{
     this.element.preload = "auto";
     this.element.playsInline = true;
     this.element.src = url;
+    this.presented = 0;
     this.ready = new Promise(resolve => this.element.addEventListener("loadedmetadata", () => resolve(this), {once: true}));
   }
   get size(){ return {w: this.element.videoWidth, h: this.element.videoHeight}; }
   get duration(){ return this.element.duration || 0; }
   get time(){ return this.element.currentTime; }
   set time(value){ this.element.currentTime = value; }
+  // changes whenever the picture draw() draws may: the element's time, and the frames it presented (a seek's lands later)
+  get stamp(){ return `${this.element.currentTime} ${this.presented}`; }
   get paused(){ return this.element.paused; }
   get rate(){ return this.element.playbackRate; }
   set rate(value){ this.element.playbackRate = value; }
@@ -20,7 +23,7 @@ class VideoSource{
   draw(context, rect){ context.drawImage(this.element, rect.x, rect.y, rect.w, rect.h); }
   onFrame(callback){
     if(!this.element.requestVideoFrameCallback) return;
-    const loop = () => {callback(); this.element.requestVideoFrameCallback(loop);};
+    const loop = () => {this.presented++; callback(); this.element.requestVideoFrameCallback(loop);};
     this.element.requestVideoFrameCallback(loop);
   }
 }
@@ -94,6 +97,8 @@ class ImageSource{
   get duration(){ return this.animated ? this.totalMs / 1000 : 0; }
   get time(){ return this._clock; }
   set time(value){ this._clock = value; }
+  // changes whenever the picture draw() draws does: the animation's frame, or the image itself
+  get stamp(){ return this.animated ? animationFrameIndex(this.durations, this.totalMs, this._clock * 1000) : -1; }
   get paused(){ return true; }
   get rate(){ return 1; }
   set rate(value){}
@@ -169,6 +174,8 @@ class DecodedVideoSource{
   }
   get duration(){ return this.track ? this.track.duration : 0; }
   get time(){ return this._current ? this._current.timestamp / 1e6 : 0; }
+  // changes whenever the picture draw() draws does: the frame shown
+  get stamp(){ return this._current ? this._current.timestamp : null; }
 
   frameStep(){
     if(!this.track || this.track.samples.length < 2) return 1 / 30;
@@ -238,7 +245,10 @@ class DecodedVideoSource{
       return true;
     }
     if(!this._current) return this.ended;
-    return this._current.timestamp >= this._targetTimestamp(usec) || this.ended;
+    // frames come out in presentation order, so one decoded past the target means the target never comes (a decoder may
+    // drop a frame: Firefox's drops the second of some streams) and the frame shown stands for it
+    const target = this._targetTimestamp(usec);
+    return this._current.timestamp >= target || (this._frames.length > 0 && this._frames[0].timestamp > target) || this.ended;
   }
 
   seek(t){
@@ -392,6 +402,10 @@ function keepShape(from, box, handle, size, within, around){
   return {x1: west ? anchorX - fw : anchorX, x2: west ? anchorX : anchorX + fw, y1: north ? anchorY - fh : anchorY, y2: north ? anchorY : anchorY + fh};
 }
 
+// a blur keeps no detail much finer than its deviation: made in pixels at least this many to its deviation, it holds all it
+// shows at any zoom
+const BLUR_DETAIL = 2;
+
 const SYNC_NUDGE = 0.02;
 const SYNC_SNAP = 0.25;
 const DIVIDER_GRAB = 14;
@@ -407,11 +421,11 @@ class Comparator{
     this.view = "split";
     this.divider = 0.5;
     this.zoom = {scale: 1, x: 0, y: 0};
-    this.aspect = null;
     this.mapping = null;
     this.filter = "";
     this.boxes = {crop: null, expand: null};
     this.tool = null;
+    this.stale = false;
     this.fill = null;
     this.onBoxes = null;
     this._space = null;
@@ -446,7 +460,10 @@ class Comparator{
       }
     }
     if(this.approx){
-      this.videos.forEach(source => source.onFrame(() => this.render()));
+      // while playing the loop renders every animation frame: a frame needs its own render only paused (a seek's)
+      this.videos.forEach(source => source.onFrame(() => {
+        if(this.paused) this.render();
+      }));
       if(this.slave && this.slave.element) this.slave.element.muted = true;
     } else {
       this.videos.forEach(source => source.onFrame(() => {
@@ -459,18 +476,6 @@ class Comparator{
     if([this.original, this.result].some(source => source && source.kind === "image" && source.animated)){
       this.playing = true;
     }
-  }
-
-  _cropRatio(){
-
-    const resultSize = this.result && this.result.size && this.result.size.w ? this.result.size : null;
-    if(this.aspect && resultSize) return resultSize.w / resultSize.h;
-    return this.aspect;
-  }
-
-  _cropSnap(){
-    const lead = this.original || this.result;
-    return lead && lead.kind === "image" ? "pixel" : "even";
   }
 
   _mapped(source, t){
@@ -501,14 +506,22 @@ class Comparator{
   get duration(){ return this.master ? this.master.duration : 0; }
 
   setView(view){ this.view = view; this.render(); }
-  // a new aspect picked after a run is a preview again: the run's mapping no longer holds
-  setAspect(ratio){ this.aspect = ratio; this.mapping = null; this.render(); }
   setMapping(mapping){ this.mapping = mapping; this.render(); }
-  // boxes changed or a tool picked after a run are a preview again, like an aspect
-  setBoxes(boxes){ this.boxes = {crop: boxes.crop || null, expand: boxes.expand || null}; this.mapping = null; this.render(); }
-  setTool(tool){ this.tool = tool; if(tool) this.mapping = null; this._space = null; this.render(); }
+  setBoxes(boxes){ this.boxes = {crop: boxes.crop || null, expand: boxes.expand || null}; this.render(); }
+  setTool(tool){ this.tool = tool; this._space = null; this.render(); }
   setFill(fill){ this.fill = fill; this.render(); }
-  get editing(){ return Boolean(!this.mapping && this.original && this.original.size.w && (this.boxes.crop || this.boxes.expand || this.tool)); }
+  // the box fields no longer hold what the result was run with (app.js knows what the run sent)
+  setStale(stale){
+    if(stale === this.stale) return;
+    this.stale = stale;
+    this.render();
+  }
+  // the original and the result are compared unless a box tool is on or the boxes are not the run's: then the boxes are
+  // previewed on the original alone. The run's mapping is kept, so the comparison comes back once the tool is off and the
+  // boxes are the run's again
+  get comparing(){ return Boolean(this.original && this.result && !this.tool && !this.stale); }
+  get placed(){ return this.comparing ? this.mapping : null; }
+  get editing(){ return Boolean(!this.placed && this.original && this.original.size.w && (this.boxes.crop || this.boxes.expand || this.tool)); }
 
   // in result pixels: the result, the picture on it, and the original laid out so each of its pixels lands on the one it became
   _mapped_rects(resultSize){
@@ -629,13 +642,15 @@ class Comparator{
     const ratio = window.devicePixelRatio || 1;
     const w = this.canvas.width / ratio, h = this.canvas.height / ratio;
     const originalSize = this.original && this.original.size.w ? this.original.size : null;
-    const resultSize = this.result && this.result.size.w ? this.result.size : null;
-    if(this.view === "side" && this.original && this.result){
+    // the result is left out while the boxes are previewed after a run
+    const shown = this.result && (this.comparing || !this.original);
+    const resultSize = shown && this.result.size.w ? this.result.size : null;
+    if(this.view === "side" && this.comparing){
       const gap = 8;
       const half = {w: (w - gap) / 2, h};
       // after a run, the preview of the output from the original framed like the result beside it
       const edit = this.editing ? this._editRects({x: 0, y: 0, ...half}, originalSize)
-                 : this.mapping && originalSize && resultSize ? this._mappedEdit(resultSize, fitRect(resultSize, {x: 0, y: 0, ...half})) : null;
+                 : this.placed && originalSize && resultSize ? this._mappedEdit(resultSize, fitRect(resultSize, {x: 0, y: 0, ...half})) : null;
       return {
         mode: "side",
         original: edit ? edit.original : originalSize ? fitRect(originalSize, {x: 0, y: 0, ...half}) : null,
@@ -646,11 +661,11 @@ class Comparator{
       };
     }
     if(this.editing){
-      // the boxes on the original, the result (a run's, until the next) over the frame they give
+      // the boxes on the original, a result shown without the run's mapping over the frame they give
       const edit = this._editRects({x: 0, y: 0, w, h}, originalSize);
       return {mode: "split", original: edit.original, result: resultSize ? edit.frame : null, crop: null, edit, area: {x: 0, y: 0, w, h}};
     }
-    if(this.mapping && originalSize && resultSize){
+    if(this.placed && originalSize && resultSize){
       // one space holding the result and the original where the plan put it, fitted to the stage
       const rects = this._mapped_rects(resultSize);
       const left = Math.min(0, rects.original.x), top = Math.min(0, rects.original.y);
@@ -663,13 +678,11 @@ class Comparator{
     }
     const base = originalSize ? fitRect(originalSize, {x: 0, y: 0, w, h})
                : resultSize ? fitRect(resultSize, {x: 0, y: 0, w, h}) : null;
-    const region = originalSize && this.aspect ? cropRegion(originalSize, this._cropRatio(), this._cropSnap()) : null;
-    const crop = base && region ? {x: base.x + region.x * base.w, y: base.y + region.y * base.h, w: region.w * base.w, h: region.h * base.h} : null;
     return {
       mode: "split",
       original: originalSize ? base : null,
-      result: resultSize ? (crop || (originalSize ? base : null) || fitRect(resultSize, {x: 0, y: 0, w, h})) : null,
-      crop,
+      result: resultSize ? (originalSize ? base : fitRect(resultSize, {x: 0, y: 0, w, h})) : null,
+      crop: null,
     };
   }
 
@@ -690,9 +703,9 @@ class Comparator{
     return {original: place(rects.original), crop: place(rects.picture), frame};
   }
 
-  // the fill the preview paints: the run's once there is one, else the fields' while there is an expand
+  // the fill the preview paints: the run's while it is compared, else the fields' while there is an expand
   _fillShown(){
-    if(this.mapping) return this.mapping.place ? this.mapping.fill || {color: "#000000"} : null;
+    if(this.placed) return this.placed.place ? this.placed.fill || {color: "#000000"} : null;
     return this.boxes.expand ? this.fill : null;
   }
 
@@ -705,6 +718,8 @@ class Comparator{
     return {original, crop: rect(this.boxes.crop || WHOLE), frame: rect(frameOf(this.boxes))};
   }
 
+  // the checkerboard under everything, painted once for the canvas's pixels: each render copies it, far cheaper than filling
+  // the pattern again
   _checkerboard(context){
     if(!this._checker){
       const tile = document.createElement("canvas");
@@ -717,7 +732,19 @@ class Comparator{
       brush.fillRect(12, 12, 12, 12);
       this._checker = context.createPattern(tile, "repeat") || "#ffffff";
     }
-    return this._checker;
+    const ratio = window.devicePixelRatio || 1;
+    const key = `${this.canvas.width} ${this.canvas.height} ${ratio}`;
+    if(!this._board || this._board.key !== key){
+      const board = document.createElement("canvas");
+      board.width = this.canvas.width;
+      board.height = this.canvas.height;
+      const brush = board.getContext("2d");
+      brush.setTransform(ratio, 0, 0, ratio, 0, 0);
+      brush.fillStyle = this._checker;
+      brush.fillRect(0, 0, board.width / ratio, board.height / ratio);
+      this._board = {key, board};
+    }
+    return this._board.board;
   }
 
   render(){
@@ -729,8 +756,9 @@ class Comparator{
     const plan = this.layout();
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, w, h);
-    context.fillStyle = this._checkerboard(context);
-    context.fillRect(0, 0, w, h);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.drawImage(this._checkerboard(context), 0, 0);
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.save();
     context.translate(zoom.x, zoom.y);
     context.scale(zoom.scale, zoom.scale);
@@ -742,7 +770,7 @@ class Comparator{
         if(plan.original) this._drawCropWindow(context, plan.original, {x: 0, y: 0, w, h});
       }
       if(this.result && plan.result) this.result.draw(context, plan.result);
-      if(plan.edit) this._drawOutlines(context, plan.edit);
+      if(this.editing) this._drawBoxes(context, plan.edit);
     } else {
       const showDivider = Boolean(this.original && this.result && plan.original && plan.result);
       // the original's side holds the original alone, as the result's side holds the result alone
@@ -768,10 +796,10 @@ class Comparator{
         this.result.draw(context, plan.result);
         context.restore();
       }
-      if(plan.edit) this._drawOutlines(context, plan.edit);
+      if(this.editing) this._drawBoxes(context, plan.edit);
     }
     context.restore();
-    if(plan.mode === "split" && this.original && this.result){
+    if(plan.mode === "split" && this.comparing){
       this._drawDivider(context, w * this.divider, h);
     }
     this._drawBadges(context, plan, w, h);
@@ -779,7 +807,7 @@ class Comparator{
   }
 
   _drawBadges(context, plan, w, h){
-    if(!(this.original && this.result)) return;
+    if(!this.comparing) return;
     const badge = (text, x, y, align) => {
       context.save();
       context.font = "11px system-ui, sans-serif";
@@ -853,9 +881,8 @@ class Comparator{
   }
 
   _drawCropWindow(context, base, canvasBox){
-    const size = this.original && this.original.size.w ? this.original.size : null;
-    // after a run, the part of the original the picture shows; before one, the window the picked aspect would keep
-    const region = this.mapping ? this.mapping.window : size && this.aspect ? cropRegion(size, this._cropRatio(), this._cropSnap()) : null;
+    // after a run, the part of the original the picture shows
+    const region = this.placed ? this.placed.window : null;
     if(!region) return;
     const rect = {x: base.x + region.x * base.w, y: base.y + region.y * base.h, w: region.w * base.w, h: region.h * base.h};
     context.save();
@@ -900,31 +927,55 @@ class Comparator{
   }
 
   // the fill as the library paints it (FillPlan.background): its color, and with blur the picture alone scaled to cover the
-  // frame (times zoom), placed by x and y, blurred by the canvas's CSS blur(), the one the library's blur matches. The canvas
-  // blurs in its own pixels whatever the transform, so the deviation is given in them
+  // frame (times zoom), placed by x and y, blurred by the canvas's CSS blur(), the one the library's blur matches. The blur
+  // is made once and kept while the frame shown, the fill, the filter, the layout and its pixels stay. Its pixels are the
+  // stage's unzoomed, on whole pixels so that unzoomed it lands pixel for pixel; zoomed in, more of them only while the blur
+  // still holds finer detail (its deviation under BLUR_DETAIL of them) that the picture drawn has: past that a zoom scales
+  // it up, and a pan or the divider only draws it again
   _drawFill(context, fill, frame, crop, original){
     context.fillStyle = fill.color || "#000000";
     context.fillRect(frame.x, frame.y, frame.w, frame.h);
     if(!fill.blur) return;
     const scale = Math.max(frame.w / crop.w, frame.h / crop.h) * (fill.zoom || 1);
     const bw = crop.w * scale, bh = crop.h * scale;
+    // a preview needs no more than 2048 pixels of the picture
+    const sharp = 2048 / Math.max(bw, bh);
+    const deviation = fill.blur * Math.min(frame.w, frame.h);
+    const ratio = window.devicePixelRatio || 1;
+    const pixels = Math.max(ratio, Math.min(ratio * this.zoom.scale, sharp, BLUR_DETAIL / deviation));
+    const box = {left: Math.floor(frame.x * pixels), top: Math.floor(frame.y * pixels)};
+    box.width = Math.ceil((frame.x + frame.w) * pixels) - box.left;
+    box.height = Math.ceil((frame.y + frame.h) * pixels) - box.top;
+    const key = JSON.stringify([this.original.stamp, fill, this.filter, frame, crop, original, pixels]);
+    if(!this._blurred || this._blurred.key !== key){
+      this._blurFill(fill, frame, crop, original, {w: bw, h: bh, sharp: Math.min(pixels, sharp)}, deviation * pixels, pixels, box);
+      this._blurred = {key};
+    }
+    context.drawImage(this._blurCanvas, box.left / pixels, box.top / pixels, box.width / pixels, box.height / pixels);
+  }
+
+  // the blurred picture (cover, its size and its pixels) on the frame's whole pixels (box), transparent where the blur
+  // leaves the fill's color showing. The canvas blurs in its own pixels whatever the transform, so the deviation is in them
+  _blurFill(fill, frame, crop, original, cover, deviation, pixels, box){
+    const bw = cover.w, bh = cover.h;
     const bx = frame.x + (frame.w - bw) * (fill.x ?? 0.5), by = frame.y + (frame.h - bh) * (fill.y ?? 0.5);
-    const device = (window.devicePixelRatio || 1) * this.zoom.scale;
-    // the picture drawn alone, transparent past its edges as the blurred element is; a preview needs no more than 2048 pixels
-    const sharp = Math.min(device, 2048 / Math.max(bw, bh));
+    // the picture drawn alone, transparent past its edges as the blurred element is
     const sheet = this._fillCanvas || (this._fillCanvas = document.createElement("canvas"));
-    sheet.width = Math.max(1, Math.round(bw * sharp));
-    sheet.height = Math.max(1, Math.round(bh * sharp));
+    sheet.width = Math.max(1, Math.round(bw * cover.sharp));
+    sheet.height = Math.max(1, Math.round(bh * cover.sharp));
     const brush = sheet.getContext("2d");
-    brush.setTransform(sharp, 0, 0, sharp, 0, 0);
+    brush.setTransform(cover.sharp, 0, 0, cover.sharp, 0, 0);
     brush.clearRect(0, 0, bw, bh);
     brush.filter = this.filter || "none";
     const k = bw / crop.w;
     this.original.draw(brush, {x: -(crop.x - original.x) * k, y: -(crop.y - original.y) * k, w: original.w * k, h: original.h * k});
-    context.save();
-    context.filter = `blur(${fill.blur * Math.min(frame.w, frame.h) * device}px)`;
-    context.drawImage(sheet, bx, by, bw, bh);
-    context.restore();
+    const blurred = this._blurCanvas || (this._blurCanvas = document.createElement("canvas"));
+    blurred.width = box.width;
+    blurred.height = box.height;
+    const pen = blurred.getContext("2d");
+    pen.setTransform(pixels, 0, 0, pixels, -box.left, -box.top);
+    pen.filter = `blur(${deviation}px)`;
+    pen.drawImage(sheet, bx, by, bw, bh);
   }
 
   // the crop solid, the output's frame dashed, the tool's box with its handles and its size in pixels under it
@@ -976,28 +1027,6 @@ class Comparator{
       context.fillStyle = "#fff";
       context.fillText(text, x + pad, y + 4 / this.zoom.scale);
     }
-    context.restore();
-  }
-
-  // while editing the boxes with their handles; after a run its crop solid and its output's frame dashed, where they cut
-  _drawOutlines(context, edit){
-    if(!this.mapping) return this._drawBoxes(context, edit);
-    const window = this.mapping.window;
-    const cropped = window.x > 0 || window.y > 0 || window.w < 1 || window.h < 1;
-    this._outline(context, edit.crop, false, cropped);
-    this._outline(context, edit.frame, true, Boolean(this.mapping.place));
-  }
-
-  _outline(context, rect, dashed, shown){
-    if(!shown) return;
-    context.save();
-    context.setLineDash(dashed ? [6 / this.zoom.scale, 4 / this.zoom.scale] : []);
-    context.strokeStyle = "rgba(0,0,0,0.55)";
-    context.lineWidth = 3.6 / this.zoom.scale;
-    context.strokeRect(rect.x, rect.y, rect.w, rect.h);
-    context.strokeStyle = "#fff";
-    context.lineWidth = 1.5 / this.zoom.scale;
-    context.strokeRect(rect.x, rect.y, rect.w, rect.h);
     context.restore();
   }
 
@@ -1082,7 +1111,6 @@ class Comparator{
       const grow = wide ? (picture.w / ratio / picture.h - 1) / 2 : (picture.h * ratio / picture.w - 1) / 2;
       this.boxes = {crop: this.boxes.crop, expand: grow <= 1e-6 ? null : wide ? {x1: 0, y1: -grow, x2: 1, y2: 1 + grow} : {x1: -grow, y1: 0, x2: 1 + grow, y2: 1}};
     }
-    this.mapping = null;
     this.render();
     if(this.onBoxes) this.onBoxes(this.boxes);
   }
@@ -1144,7 +1172,7 @@ class Comparator{
         this._space = this._spaceOf(this.original.size);
         this.dragging = grab;
       } else {
-        const onDivider = this.view === "split" && this.original && this.result && Math.abs(point.x - point.w * this.divider) <= DIVIDER_GRAB;
+        const onDivider = this.view === "split" && this.comparing && Math.abs(point.x - point.w * this.divider) <= DIVIDER_GRAB;
         this.dragging = onDivider ? {divider: true} : {pan: true, x: event.clientX - this.zoom.x, y: event.clientY - this.zoom.y};
       }
       if(canvas.setPointerCapture) canvas.setPointerCapture(event.pointerId);
@@ -1153,7 +1181,7 @@ class Comparator{
       if(!this.dragging){
         const point = this._local(event);
         const grab = this._grab(point);
-        const onDivider = this.view === "split" && this.original && this.result && Math.abs(point.x - point.w * this.divider) <= DIVIDER_GRAB;
+        const onDivider = this.view === "split" && this.comparing && Math.abs(point.x - point.w * this.divider) <= DIVIDER_GRAB;
         canvas.style.cursor = grab ? cursors[grab.handle] : onDivider ? "ew-resize" : "grab";
         return;
       }

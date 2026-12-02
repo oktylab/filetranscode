@@ -81,9 +81,9 @@ main:has(>.oplayout){padding:0;max-width:none}
 :root[data-pane="folded"] .pane-tab .icon{transform:rotate(180deg)}
 .controls form{background:transparent;border:none;border-radius:0;box-shadow:none;padding:0;margin-bottom:.6rem}
 .controls .grid{grid-template-columns:1fr;padding:0 .35rem}
-.controls input,.controls textarea,.controls .picker-button,.controls .chip,.controls .dropzone,.controls .aspects .ratio{background:var(--card)}
-.controls .picker-button:hover,.controls .chip:hover,.controls .aspects .ratio:hover{background:#fafafa}
-.controls .chip:has(input:checked),.controls .aspects .ratio.on{background:var(--ink)}
+.controls input,.controls textarea,.controls .picker-button,.controls .chip,.controls .dropzone{background:var(--card)}
+.controls .picker-button:hover,.controls .chip:hover{background:#fafafa}
+.controls .chip:has(input:checked){background:var(--ink)}
 .work{padding:1.6rem 2rem;max-width:1220px;min-width:0}
 h2{font-size:1.25rem;font-weight:700;letter-spacing:-.01em;margin-bottom:1.1rem}
 h3{font-size:.875rem;font-weight:600;margin:0 0 .45rem}
@@ -388,12 +388,6 @@ figure figcaption a{color:var(--text)}
 @keyframes fade-in{from{opacity:0}to{opacity:1}}
 @keyframes sheet-up{from{transform:translateY(100%)}to{transform:translateY(0)}}
 
-.aspects{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
-.aspects .ratio{display:flex;flex-direction:column;align-items:center;gap:.3rem;padding:.45rem .6rem;background:var(--field);border:none;border-radius:12px;font-size:.72rem;color:var(--muted);cursor:pointer}
-.aspects .ratio:hover{background:var(--field-hover)}
-.aspects .ratio i{display:block;height:20px;border:1.5px solid currentColor;border-radius:3px}
-.aspects .ratio.on{background:var(--ink);color:#fff}
-.aspects .ratio-free{width:5.5rem}
 
 
 #stagecanvas{display:block;width:100%;height:100%}

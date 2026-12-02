@@ -58,6 +58,11 @@ document.addEventListener("keydown", event => {
   const sheet = document.querySelector(".menu-sheet");
   if(event.key === "Escape" && sheet && !sheet.hidden) sheet.hidden = true;
 });
+// a file dropped anywhere but a dropzone is not opened: left to the browser, Firefox tries to link its file:/// path and
+// refuses (the console's "may not load or link to file:///" error)
+document.addEventListener("drop", event => {
+  if(event.dataTransfer && [...event.dataTransfer.types].includes("Files")) event.preventDefault();
+});
 document.addEventListener("DOMContentLoaded", () => {
   if(document.documentElement.dataset.pane === "folded") document.querySelectorAll(".pane-body").forEach(body => body.inert = true);
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add("ready")));
@@ -185,30 +190,6 @@ function parseAspect(text){
   return Number.isFinite(ratio) && ratio > 0 ? ratio : null;
 }
 
-function aspectValue(){
-  const hidden = document.querySelector('#op .aspects input[type="hidden"]');
-  return hidden ? hidden.value : "";
-}
-
-function initAspects(form){
-  form.querySelectorAll(".aspects").forEach(box => {
-    const hidden = box.querySelector('input[type="hidden"]');
-    const free = box.querySelector(".ratio-free");
-    const select = value => {
-      hidden.value = value;
-      box.querySelectorAll(".ratio").forEach(button => button.classList.toggle("on", button.dataset.value === value));
-      if(free && value !== free.value) free.value = "";
-      hidden.dispatchEvent(new Event("change", {bubbles: true}));
-    };
-    box.querySelectorAll(".ratio").forEach(button => button.onclick = () => select(button.dataset.value));
-    if(free) free.addEventListener("input", () => {
-      hidden.value = free.value.trim();
-      box.querySelectorAll(".ratio").forEach(button => button.classList.toggle("on", false));
-      hidden.dispatchEvent(new Event("change", {bubbles: true}));
-    });
-  });
-}
-
 function fitTrimRange(form, file){
   const start = form.querySelector('[name="edits_trim_start"]');
   const end = form.querySelector('[name="edits_trim_end"]');
@@ -250,13 +231,6 @@ function resetFormState(form){
     const out = form.querySelector(`output[data-dual="${low.name}"]`);
     if(out) out.textContent = "any";
   });
-  form.querySelectorAll(".aspects").forEach(box => {
-    const hidden = box.querySelector('input[type="hidden"]');
-    hidden.value = "";
-    box.querySelectorAll(".ratio").forEach(button => button.classList.toggle("on", button.dataset.value === ""));
-    const free = box.querySelector(".ratio-free");
-    if(free) free.value = "";
-  });
   form.querySelectorAll("[data-chips]").forEach(chips => {
     const hidden = form.querySelector(`input[type="hidden"][name="${CSS.escape(chips.dataset.chips)}"]`);
     hidden.value = "";
@@ -269,7 +243,6 @@ function initForm(form){
   window.addEventListener("pageshow", event => {
     if(event.persisted) resetFormState(form);
   });
-  initAspects(form);
   form.querySelectorAll("input[data-range]:not([data-dual-low]):not([data-dual-high])").forEach(range => {
     const out = form.querySelector(`output[data-for="${range.name}"]`);
     range.addEventListener("input", () => {range.dataset.dirty = "1"; if(out) out.textContent = short(range.value);});
@@ -653,6 +626,7 @@ function formToCompare(form){
   form.addEventListener("submit", async event => {
     event.preventDefault();
     document.getElementById("stage").hidden = false;
+    const sent = boxValues();
     const response = await post(form);
     if(!response) return;
     const type = response.headers.get("Content-Type") || "";
@@ -691,6 +665,7 @@ function formToCompare(form){
     const origFile = upload && !upload.disabled ? upload.files[0] : null;
     // a result is compared, not edited: a box tool still on goes off
     if(activeTool) setTool(null);
+    ranBoxes = sent;
     showStage(kind, url, origFile ? blobFor("stage-orig", origFile) : null, origFile ? kindOf(origFile, kind) : kind);
     if(applyLiveOf.get(form)) applyLiveOf.get(form)();
   });
@@ -792,7 +767,6 @@ function stageComparator({originalKind = null, originalUrl = null, resultKind = 
   const result = resultUrl ? sourceFor(resultKind, resultUrl) : null;
   comparator = new Comparator(canvas, {original, result, offset: trimOffset(), speed: speedFactor()});
   window.comparator = comparator;
-  comparator.setAspect(parseAspect(aspectValue()));
   hookBoxes(comparator);
   if(lastMapping && result) comparator.setMapping(lastMapping);
   comparator.setFilter(liveFilterCss());
@@ -888,6 +862,8 @@ function enableTransport(){
 // a box's row says what it holds, picks its tool on the canvas and clears it; on the canvas the tool's box is dragged by its
 // handles, with a bar over the stage to switch tools, shape the box to a ratio and finish
 let activeTool = null;
+// the box fields' values the shown result was run with: the comparison holds while the fields are those again
+let ranBoxes = null;
 
 function boxField(tool){
   return document.querySelector(`#op .box-field[data-tool="${CSS.escape(tool)}"]`);
@@ -902,6 +878,11 @@ function readBox(field){
 
 function currentBoxes(){
   return {crop: readBox(boxField("crop")), expand: readBox(boxField("expand"))};
+}
+
+// the box fields' values as the form sends them
+function boxValues(){
+  return [...document.querySelectorAll('#op .box-field input[type="hidden"]')].map(input => `${input.name}=${input.value}`).join("&");
 }
 
 // a box's row: the size it gives in pixels once the media is known (the picture for a crop, the output for an expand), its
@@ -931,6 +912,7 @@ function writeBox(field, box){
 }
 
 function showBoxes(){
+  if(comparator) comparator.setStale(ranBoxes !== null && boxValues() !== ranBoxes);
   document.querySelectorAll("#op .box-field").forEach(field => {
     const box = readBox(field);
     field.querySelector(".box-value span").textContent = boxText(field, box);
@@ -941,6 +923,16 @@ function showBoxes(){
   if(bar){
     bar.hidden = !(activeTool && comparator && comparator.original);
     bar.querySelectorAll("[data-boxtool]").forEach(button => button.classList.toggle("on", button.dataset.boxtool === activeTool));
+    const field = activeTool && boxField(activeTool);
+    const shapes = bar.querySelector(".shapes");
+    shapes.replaceChildren(...(field && field.dataset.shapes ? field.dataset.shapes.split(" ") : []).map(shape => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.shape = shape;
+      button.textContent = shape;
+      return button;
+    }));
+    shapes.hidden = !shapes.children.length;
   }
 }
 
@@ -975,7 +967,7 @@ function hookBoxes(current){
   showBoxes();
 }
 
-// the bar over the stage while a tool is on: the tools, the shapes the aspect field offers, and done
+// the bar over the stage while a tool is on: the tools, the shapes the tool's box offers (ui(shapes=...)), and done
 function buildBoxbar(){
   const frame = document.getElementById("frame");
   if(!frame || document.getElementById("boxbar")) return;
@@ -995,14 +987,6 @@ function buildBoxbar(){
   });
   const shapes = document.createElement("span");
   shapes.className = "shapes";
-  document.querySelectorAll("#op .aspects .ratio[data-value]").forEach(ratio => {
-    if(!ratio.dataset.value) return;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.shape = ratio.dataset.value;
-    button.textContent = ratio.dataset.value;
-    shapes.append(button);
-  });
   const done = document.createElement("button");
   done.type = "button";
   done.className = "done";
@@ -1048,9 +1032,6 @@ document.addEventListener("reset", () => setTimeout(() => {
 document.addEventListener("DOMContentLoaded", () => {
   const stage = document.getElementById("stagecanvas");
   if(stage) new ResizeObserver(() => comparator && comparator.resize()).observe(stage);
-});
-document.addEventListener("change", event => {
-  if(event.target.closest && event.target.closest(".aspects") && comparator) comparator.setAspect(parseAspect(aspectValue()));
 });
 document.addEventListener("click", event => {
   const button = event.target.closest && event.target.closest("[data-view]");

@@ -32,16 +32,8 @@
 <input type="range" name="{{ f.min_name }}" min="{{ f.low }}" max="{{ f.high }}" step="{{ f.step }}" value="{{ f.low }}" data-range data-dual-low>
 <input type="range" name="{{ f.max_name }}" min="{{ f.low }}" max="{{ f.high }}" step="{{ f.step }}" value="{{ f.high }}" data-range data-dual-high>
 </div></div>
-{% elif f.kind == "aspect" %}
-<div class="field span2"><label>{{ f.label }}</label>
-<div class="aspects">
-<input type="hidden" name="{{ f.name }}" value="">
-<button type="button" class="ratio on" data-value=""><i style="aspect-ratio:3/2"></i>free</button>
-{% for option in f.options %}<button type="button" class="ratio" data-value="{{ option }}"><i style="aspect-ratio:{{ option.replace(':', '/') }}"></i>{{ option }}</button>{% endfor %}
-<input class="ratio-free" type="text" placeholder="W:H" spellcheck="false" size="6">
-</div></div>
 {% elif f.kind == "box" %}
-<div class="field span2 box-field" data-box="{{ f.name }}" data-tool="{{ f.tool }}"{% if f.around %} data-around="{{ f.around }}"{% endif %}><label>{{ f.label }}</label>
+<div class="field span2 box-field" data-box="{{ f.name }}" data-tool="{{ f.tool }}"{% if f.around %} data-around="{{ f.around }}"{% endif %}{% if f.shapes %} data-shapes="{{ f.shapes | join(' ') }}"{% endif %}><label>{{ f.label }}</label>
 <div class="box-row">
 <button type="button" class="box-value" data-tool="{{ f.tool }}" title="draw the {{ f.label }} on the media"><svg class="icon"><use href="/static/icons.svg#{{ f.icon }}"/></svg><span>none</span></button>
 <button type="button" class="box-clear" title="clear the {{ f.label }}" aria-label="clear the {{ f.label }}" hidden><svg class="icon"><use href="/static/icons.svg#close"/></svg></button>
