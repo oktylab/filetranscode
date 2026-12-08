@@ -29,7 +29,7 @@ TRAITS: dict[str, CodecTraits] = {
         containers=["mp4", "mov", "matroska", "mpegts"],
         rc={"libx265": "vbv"},
         quality={"libx265": {"crf": "22"}},
-        options={"libx265": {"x265-params": "log-level=error"}},
+        options={"libx265": {"x265-params": "log-level=error", "tag:v": "hvc1"}},
     ),
     "av1": CodecTraits(
         codec="av1",
